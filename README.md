@@ -1,11 +1,12 @@
 # CS224W-Project
 Can One Graph Model Complete a Food Web It Has Never Seen?
 
+# Installation
+
 pip install -r requirements.txt
 
 # Smoke test on synthetic data (no dataset needed)
-python run_baselines.py --setting 1 --models random body_size B3_lowrank B1_rf B2_rf
-
+- TO DO
 
 # Repo Structure
 
