@@ -17,3 +17,12 @@ pip install -r requirements.txt
 - `notebooks/`: Exploration, analysis, and final tables/figures; used by everyone.
 - `tests/`: Quick checks for data and evaluation bugs; maintained by the data/metrics person.
 - `docs/`: Report figures and notes; contributed to by everyone.
+
+# Data Folder Structure
+
+- `data/raw_zenodo/`: Raw downloaded zenodo dataset
+- `data/processed/foodwebs.pkl`: Web wise data dict and full web df saved after preprocessing
+- `data/processed/splits.pkl`: Splits for different settings (1 to 4) generated for 3 seeds
+
+# Notebooks 
+- `notebooks/data_loader.ipynb`: contains data download, preprocessing, splits generation related functions and code
