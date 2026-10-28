@@ -25,4 +25,6 @@ pip install -r requirements.txt
 - `data/processed/splits.pkl`: Splits for different settings (1 to 4) generated for 3 seeds
 
 # Notebooks 
+
 - `notebooks/data_loader.ipynb`: contains data download, preprocessing, splits generation related functions and code
+- `notebooks/metrics.ipynb`: contains (AP, relative_AP, roc_auc_score) metrics in web_metrics, example to load processed data, function to pack metrics into a df, and a function study_level to get study level metrics
