@@ -24,14 +24,14 @@ This produces 870 runs in total: `290 webs x 3 seeds`.
 
 ## Files
 
-| File | Contents | Main use |
+| File | Contents | What it tells you |
 |---|---|---|
-| `config.json` | Reproducibility configuration: model, setting, split source, seeds, and visible-link protocol. | Verify the experiment definition. |
-| `metrics_per_run.csv` | One row per `(web, seed)` run. | Debugging and seed-level variability. |
-| `metrics_per_web.csv` | Each web averaged across its three seeds, with seed standard deviations. | Identify easy/difficult food webs. |
-| `metrics_per_study.csv` | Each study averaged across its food webs, with web-level standard deviations. | Compare performance across studies. |
-| `overall_metrics.csv` | Macro-average across studies, with study-level standard deviations. | Main Setting 1 result for the report. |
-| `consolidated_metrics.csv` | All of the above tables joined into one CSV. | Convenient filtering/export. |
+| `config.json` | Reproducibility configuration: model, setting, split source, seeds, and visible-link protocol. | Confirms exactly what was tested: B1, Setting 1, 80% visible links, 20% hidden links, and three seeds. |
+| `metrics_per_run.csv` | One row per `(web, seed)` run. | Shows raw seed-level results. Use it to check whether a particular web's score changes substantially when different links are hidden. |
+| `metrics_per_web.csv` | Each web averaged across its three seeds, with seed standard deviations. | Shows which individual food webs are easy or difficult for B1, and whether a web's result is stable across seeds. |
+| `metrics_per_study.csv` | Each study averaged across its food webs, with web-level standard deviations. | Shows whether B1 is consistently effective across studies and identifies studies where B1 struggles. |
+| `overall_metrics.csv` | Macro-average across studies, with study-level standard deviations. | The main Setting 1 headline for the report. Each study receives equal weight, regardless of its number of webs. |
+| `consolidated_metrics.csv` | All of the above tables joined into one CSV, with a `result_level` column. | Lets you create plots or filter all result levels from one file. |
 
 ## Aggregation
 
@@ -56,6 +56,27 @@ Filter the `result_level` column:
 - `overall`: final report-level B1 Setting 1 result.
 
 For the report, use the row where `result_level = overall`, especially `relative_ap`, `relative_ap_std`, `ap`, and `roc_auc`.
+
+## Interpretation of the completed Setting 1 result
+
+The completed overall result is:
+
+| Metric | Value | Interpretation |
+|---|---:|---|
+| AP | 0.633 | B1 ranks hidden real links strongly near the top of each candidate list. This is not classification accuracy or recall. |
+| Base AP | 0.024 | Only about 2.4% of candidate pairs are hidden true links; a random ranking would obtain this AP on average. |
+| Relative AP | 39.97 | At the study-weighted level, B1 ranks hidden links about 40 times better than random. |
+| ROC-AUC | 0.966 | A random hidden true link is usually ranked above a random true non-link. |
+
+Performance varies substantially across studies (`AP` standard deviation: 0.257; `relative AP` standard deviation: 31.43). B1 is therefore a strong same-web baseline, but it is not equally effective for every food web or study.
+
+Use `metrics_per_web.csv` to identify difficult individual webs and `metrics_per_study.csv` to identify difficult studies. Studies with one web have a within-study standard deviation of zero because there are no additional webs from which to estimate variation; this should not be interpreted as certainty.
+
+The current results support this claim:
+
+> When 80% of a food web's links are visible, B1 strongly ranks the remaining hidden links, while performance differs materially across studies.
+
+They do not establish cross-study transfer, cross-ecosystem transfer, zero-shot performance, probability calibration, density reconstruction, or comparison with B2/M0/M1.
 
 ## Scope
 
