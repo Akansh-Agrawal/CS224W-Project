@@ -1,0 +1,4 @@
+model,setting,fold,split_seed,visible_level,web_id,web_name,study,ecosystem,num_nodes,num_visible_links,ap,base_ap,relative_ap,roc_auc,num_hidden_links,num_candidates
+B2_SEAL_directed,same,0,0,pool,98,Safford Lake,"Sutherland (1989), Havens (1992)",lakes,44,177,0.15161082184743047,0.02565597667638484,5.909376351553255,0.9071731679451608,44,1715
+B2_SEAL_directed,same,0,1,pool,98,Safford Lake,"Sutherland (1989), Havens (1992)",lakes,44,177,0.19192249472005132,0.02565597667638484,7.4806154192020005,0.9014471465099831,44,1715
+B2_SEAL_directed,same,0,2,pool,98,Safford Lake,"Sutherland (1989), Havens (1992)",lakes,44,177,0.149862049985005,0.02565597667638484,5.841213993733717,0.8694711930798107,44,1715

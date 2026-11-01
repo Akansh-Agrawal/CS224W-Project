@@ -1,0 +1,2 @@
+model,setting,web_id,study,ap,base_ap,relative_ap,roc_auc,ap_std,base_ap_std,relative_ap_std,roc_auc_std,n_runs
+B2_SEAL_directed,same,98,"Sutherland (1989), Havens (1992)",0.16446512218416226,0.025655976676384844,6.410401921496324,0.8926971691783182,0.023794853029334918,0.0,0.9274584760297588,0.02031702007345962,3

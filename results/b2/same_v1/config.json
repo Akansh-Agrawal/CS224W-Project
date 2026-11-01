@@ -1,0 +1,24 @@
+{
+  "model": "B2_SEAL_directed",
+  "setting": "same",
+  "split_source": "data/processed/splits.pkl",
+  "visible_graph": "pool (80% of each web's real links)",
+  "final_positives": "hidden (remaining 20%; evaluator-only)",
+  "epochs": 30,
+  "hops": [
+    1,
+    2
+  ],
+  "hidden_dims": [
+    16,
+    32
+  ],
+  "negative_ratio": 1,
+  "batch_size": 128,
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "requested_web_ids": "all"
+}
