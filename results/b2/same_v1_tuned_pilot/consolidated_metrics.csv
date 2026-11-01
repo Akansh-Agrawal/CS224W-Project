@@ -1,0 +1,7 @@
+model,setting,fold,split_seed,visible_level,web_id,web_name,study,ecosystem,num_nodes,num_visible_links,ap,base_ap,relative_ap,roc_auc,num_hidden_links,num_candidates,result_level,ap_std,base_ap_std,relative_ap_std,roc_auc_std,n_runs,n_webs,n_studies
+B2_SEAL_directed,same,0.0,0.0,pool,98.0,Safford Lake,"Sutherland (1989), Havens (1992)",lakes,44.0,177.0,0.15161082184743047,0.02565597667638484,5.909376351553255,0.9071731679451608,44.0,1715.0,run,,,,,,,
+B2_SEAL_directed,same,0.0,1.0,pool,98.0,Safford Lake,"Sutherland (1989), Havens (1992)",lakes,44.0,177.0,0.19192249472005132,0.02565597667638484,7.4806154192020005,0.9014471465099831,44.0,1715.0,run,,,,,,,
+B2_SEAL_directed,same,0.0,2.0,pool,98.0,Safford Lake,"Sutherland (1989), Havens (1992)",lakes,44.0,177.0,0.149862049985005,0.02565597667638484,5.841213993733717,0.8694711930798107,44.0,1715.0,run,,,,,,,
+B2_SEAL_directed,same,,,,98.0,,"Sutherland (1989), Havens (1992)",,,,0.16446512218416226,0.025655976676384844,6.410401921496324,0.8926971691783182,,,web,0.023794853029334918,0.0,0.9274584760297588,0.02031702007345962,3.0,,
+B2_SEAL_directed,same,,,,,,"Sutherland (1989), Havens (1992)",,,,0.16446512218416226,0.025655976676384844,6.410401921496324,0.8926971691783182,,,study,0.0,0.0,0.0,0.0,,1.0,
+B2_SEAL_directed,same,,,,,,,,,,0.16446512218416226,0.025655976676384844,6.410401921496324,0.8926971691783182,,,overall,0.0,0.0,0.0,0.0,,,1.0
