@@ -4,3 +4,5 @@ scipy>=1.10
 torch>=2.0
 numpy>=1.24
 pandas>=2.0
+networkx>=3.0
+imbalanced-learn>=0.11

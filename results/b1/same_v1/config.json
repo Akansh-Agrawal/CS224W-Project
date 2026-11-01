@@ -1,0 +1,14 @@
+{
+  "model": "B1_full_RF",
+  "setting": "same",
+  "split_source": "data/processed/splits.pkl",
+  "visible_graph": "pool (80% of each web's real links)",
+  "final_positives": "hidden (remaining 20%; evaluator-only)",
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "requested_web_ids": "all",
+  "workers": 4
+}
