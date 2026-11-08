@@ -22,9 +22,63 @@ pip install -r requirements.txt
 
 - `data/raw_zenodo/`: Raw downloaded zenodo dataset
 - `data/processed/foodwebs.pkl`: Web wise data dict and full web df saved after preprocessing
-- `data/processed/splits.pkl`: Splits for different settings (1 to 4) generated for 3 seeds
+- `data/processed/splits.pkl`: Splits for different settings (1, 1.5, 2, 3, 4) generated for 3 seeds
 
 # Notebooks 
 
 - `notebooks/data_loader.ipynb`: contains data download, preprocessing, splits generation related functions and code
 - `notebooks/metrics.ipynb`: contains (AP, relative_AP, roc_auc_score) metrics in web_metrics, example to load processed data, function to pack metrics into a df, and a function study_level to get study level metrics
+
+# Settings
+
+Every web's links are split once per seed into a pool (80%, the links a model may see) and hidden links (20%, the test
+positives). Candidates are all pairs outside the pool. The settings differ in which webs a model is trained on:
+
+| Setting | `--settings` | Folds | Training webs for a test web | Test web seen in training? |
+|---|---|---:|---|---|
+| 1 | `same` | 1 | every web's pool, including the test web's | yes (its pool) |
+| 1.5 | `web` | 8 | random other webs (about 228), validation 25 random webs; studies may be on both sides | no |
+| 2 | `study` | 8 | webs of other studies; validation = whole other studies | no, nor its study |
+| 3 | `eco` | 5 | webs of other ecosystems; validation = whole other studies | no, nor its ecosystem |
+
+In Settings 1.5, 2 and 3 every web is a test web exactly once per seed, so all settings are scored on the same 290 webs
+and hidden links. Setting 1.5 folds are built by `web_folds` in `notebooks/data_loader.ipynb`.
+
+# Graph models
+
+`src/models/common/` holds the shared batched backbone (one forward pass flags a batch of consumers and scores every
+resource for each), the masked-link training recipe, and the fold-safe runner.
+
+| ID | Folder | What it is |
+|---|---|---|
+| M0 | `src/models/m0/` | Eq. 1 encoder (directed message passing with the consumer flagged) + Eq. 2 pair decoder. `M0_per_web` trains it on each test web's visible links only |
+| M1 | `src/models/m1/` | M0 pretrained on a fold's training webs, early stopping on its validation webs, then adapted with 100 steps on the test web's visible links |
+| M2 | `src/models/m2/` | M1 plus a trophic position layer: species heights learned inside the network from visible and predicted links, added as two node features (height, omnivory) |
+
+M1 and M2 report two rows per test web: before and after adaptation. When the test web is unseen (held-out settings) they are
+`M1_zero_shot` and `M1_adapted` (likewise for M2). In Setting 1 the test webs' pools are part of pretraining, so the rows are
+`M1_pretrained` and `M1_pretrained_adapted`.
+
+```bash
+python scripts/run_m0_evaluation.py --all-webs --workers 8 --out results/m0/same_v1   # M0 per web
+python scripts/run_m1_evaluation.py --settings same web study eco --workers 4 --out results/m1
+python scripts/run_m2_evaluation.py --settings same web study eco --workers 4 --out results/m2
+```
+
+Runs are resumable. Every result folder `results/<model>/<setting>_v1/` holds per-run, per-web, per-study, overall and
+consolidated tables and the run config. Fold checkpoints (`results/checkpoints/`) are git-ignored and rebuilt by the
+runner.
+
+## Results
+
+Relative AP (AP / share of hidden links; random = 1), mean over the 23 studies, 3 seeds. Every setting scores the same
+290 test webs and hidden links. Setting 1 rows are "pretrained" (the test webs' pools were in pretraining); in Settings
+1.5, 2 and 3 the test web is unseen, so they are zero-shot.
+
+| Model | Setting 1 | Setting 1.5 | Setting 2 | Setting 3 |
+|---|---:|---:|---:|---:|
+| M0 per web (trained on the test web's pool only) | 41.21 | – | – | – |
+| M1 before adaptation (pretrained / zero-shot) | 39.88 | 38.84 | 36.00 | 35.66 |
+| M1 after adaptation | 43.35 | 42.97 | 41.64 | 41.66 |
+| M2 before adaptation (pretrained / zero-shot) | 40.44 | 39.40 | 36.28 | 36.59 |
+| M2 after adaptation | 43.54 | 43.12 | 41.95 | 42.02 |

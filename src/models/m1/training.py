@@ -1,0 +1,85 @@
+"""Pretraining across webs and target-web adaptation for M1.
+
+M1 pretrains M0 on the fold's training webs (masked-link steps, one web per
+step drawn by size, early stopping on the validation studies) and adapts a
+copy to each test web with a few gradient steps on its visible links. One run
+reports both. On unseen test webs (Settings 2 and 3) they are ``M1_zero_shot``
+(the zero-shot M0 of the proposal) and ``M1_adapted`` (= M1). In Setting 1 the
+test webs' pools are part of pretraining, so the rows are ``M1_pretrained`` and
+``M1_pretrained_adapted``.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+
+from src.models.common.graph import WebGraph, build_web_graph
+from src.models.common.spec import ModelSpec
+from src.models.common.training import (
+    GraphBuilder,
+    TrainingConfig,
+    WebRecord,
+    adapt,
+    pretrain,
+    score_probabilities,
+)
+from src.models.m0.data import FEATURE_COLUMNS
+from src.models.m0.model import M0LinkPredictor
+
+HYPERPARAMETERS = {"hidden_dim": 48, "num_layers": 3, "dropout": 0.1}
+CONFIG = TrainingConfig()
+
+
+def build_m1(context: Any = None) -> M0LinkPredictor:
+    return M0LinkPredictor(len(FEATURE_COLUMNS), **HYPERPARAMETERS)
+
+
+def graph_builder(context: Any = None) -> GraphBuilder:
+    def build(web: WebRecord, visible: np.ndarray, training: bool, rng: np.random.Generator | None) -> WebGraph:
+        return build_web_graph(web.node_features, visible)
+
+    return build
+
+
+SPEC = ModelSpec(
+    name="M1",
+    description="M0 (directed message passing with the consumer flag) pretrained on the fold's training webs; zero_shot = M0 (pretrained in Setting 1), adapted = M1",
+    config=CONFIG,
+    make_model=build_m1,
+    make_graph_builder=graph_builder,
+    hyperparameters=HYPERPARAMETERS,
+    model_seed=50_000,
+)
+
+
+def pretrain_m1(
+    training_webs: list[WebRecord],
+    validation: list[tuple[WebRecord, np.ndarray, np.ndarray]],
+    *,
+    seed: int,
+    config: TrainingConfig = CONFIG,
+) -> M0LinkPredictor:
+    """Pretrain M0 weights on fold-training webs only."""
+    model, _ = pretrain(build_m1(), training_webs, validation, graph_builder(), config, seed=seed)
+    return model
+
+
+def adapt_m1(
+    pretrained_model: M0LinkPredictor, target_web: WebRecord, *, seed: int, config: TrainingConfig = CONFIG
+) -> M0LinkPredictor:
+    """Copy pretrained weights and adapt only on the target web's visible links."""
+    return adapt(pretrained_model, target_web, graph_builder(), config, seed=seed)
+
+
+def score_m1(
+    model: M0LinkPredictor,
+    node_features: np.ndarray,
+    visible_edges: np.ndarray,
+    candidate_pairs: np.ndarray,
+) -> np.ndarray:
+    """Probabilities of candidate pairs using the target web's complete visible graph."""
+    probabilities = score_probabilities(model, build_web_graph(node_features, visible_edges))
+    candidates = np.asarray(candidate_pairs, dtype=int).reshape(-1, 2)
+    return probabilities[candidates[:, 0], candidates[:, 1]]
