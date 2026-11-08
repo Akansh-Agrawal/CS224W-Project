@@ -66,3 +66,15 @@ python scripts/run_m1_evaluation.py --settings same web study eco --workers 4 --
 Runs are resumable. Every result folder `results/<model>/<setting>_v1/` holds per-run, per-web, per-study, overall and
 consolidated tables and the run config. Fold checkpoints (`results/checkpoints/`) are git-ignored and rebuilt by the
 runner.
+
+## Results
+
+Relative AP (AP / share of hidden links; random = 1), mean over the 23 studies, 3 seeds. Every setting scores the same
+290 test webs and hidden links. Setting 1 rows are "pretrained" (the test webs' pools were in pretraining); in Settings
+1.5, 2 and 3 the test web is unseen, so they are zero-shot.
+
+| Model | Setting 1 | Setting 1.5 | Setting 2 | Setting 3 |
+|---|---:|---:|---:|---:|
+| M0 per web (trained on the test web's pool only) | 41.21 | – | – | – |
+| M1 before adaptation (pretrained / zero-shot) | 39.88 | 38.84 | 36.00 | 35.66 |
+| M1 after adaptation | 43.35 | 42.97 | 41.64 | 41.66 |
