@@ -5,11 +5,12 @@ from __future__ import annotations
 import importlib
 import unittest
 
-from src.models.common.runner import load_spec, result_group, variant_name
+from src.models.common.runner import _missing_result_keys, load_spec, result_group, variant_name
 
 KEYS = (
     ("m1", "M1"),
     ("m2", "M2"),
+    ("m5", "M5"),
 )
 
 
@@ -33,6 +34,18 @@ class TransferRunnerTests(unittest.TestCase):
     def test_few_link_rows_share_one_result_folder(self) -> None:
         self.assertEqual(result_group("few_f05"), "few")
         self.assertEqual(result_group("study"), "study")
+
+    def test_missing_result_keys_only_returns_absent_rows(self) -> None:
+        spec = load_spec("m5")
+        expected = ("M5_zero_shot", "web", 12, 0, 3)
+        with unittest.mock.patch("src.models.common.runner.build_cases") as build_cases:
+            build_cases.return_value = [unittest.mock.Mock(web_id=12)]
+            self.assertEqual(
+                _missing_result_keys(spec, "web", 0, 3, [], None, set()), {expected}
+            )
+            self.assertEqual(
+                _missing_result_keys(spec, "web", 0, 3, [], None, {expected}), set()
+            )
 
 
 if __name__ == "__main__":

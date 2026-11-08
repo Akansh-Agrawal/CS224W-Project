@@ -80,6 +80,11 @@ def parse_args(description: str) -> argparse.Namespace:
     parser.add_argument("--tag", default="v1")
     parser.add_argument("--aggregate-only", action="store_true", help="only rebuild the summary tables")
     parser.add_argument(
+        "--retry-incomplete",
+        action="store_true",
+        help="run only folds missing result rows, even if an earlier partial run marked their checkpoint done",
+    )
+    parser.add_argument(
         "--save-scores",
         action="store_true",
         help="save candidate logits under results/scores (backfills finished rows without adding new rows)",
@@ -151,6 +156,40 @@ def _completed_keys(out_root: Path, tag: str) -> set[tuple]:
             for row in frame.itertuples()
         }
     return keys
+
+
+def _missing_result_keys(
+    spec: ModelSpec,
+    setting: str,
+    seed: int,
+    fold: int,
+    levels: list[str],
+    web_ids: list[int] | None,
+    completed: set[tuple],
+) -> set[tuple]:
+    """Expected evaluator rows absent from disk for one fold job."""
+    missing: set[tuple] = set()
+    variants = [(suffix, adapted) for suffix, adapted in VARIANTS if spec.adapts or not adapted]
+    for level in [None, *levels]:
+        row_setting = setting if level is None else f"few_{level}"
+        cases = build_cases(setting, seed=seed, fold=fold, split="test", visible_level=level, web_ids=web_ids)
+        for case in cases:
+            for suffix, _ in variants:
+                key = (variant_name(spec.name, row_setting, suffix), row_setting, case.web_id, seed, fold)
+                if key not in completed:
+                    missing.add(key)
+    return missing
+
+
+def _release_completed_lock_for_retry(lock_path: Path) -> None:
+    """Release only a completed lock; never interfere with a live worker."""
+    if not lock_path.exists():
+        return
+    state = lock_path.read_text().strip()
+    if state == "done":
+        lock_path.unlink()
+        return
+    raise RuntimeError(f"cannot retry {lock_path.name}: it is claimed by process {state}")
 
 
 def _release_device_cache(device: str) -> None:
@@ -314,6 +353,17 @@ def main(model_key: str, description: str) -> None:
             for fold in args.folds if args.folds is not None else range(fold_count):
                 if fold < fold_count:
                     jobs.append((setting, seed, fold, args.visible_levels if setting == "study" else []))
+    if args.retry_incomplete:
+        completed = _completed_keys(out_root, args.tag)
+        incomplete_jobs = []
+        for setting, seed, fold, levels in jobs:
+            missing = _missing_result_keys(spec, setting, seed, fold, levels, args.web_ids, completed)
+            if not missing:
+                continue
+            lock_path = checkpoint_dir / "locks" / f"{setting}_seed{seed}_fold{fold}.lock"
+            _release_completed_lock_for_retry(lock_path)
+            incomplete_jobs.append((setting, seed, fold, levels))
+        jobs = incomplete_jobs
     print(f"{spec.name} on {args.device}: {len(jobs)} fold jobs in the queue", flush=True)
 
     histories, failures = [], []
