@@ -43,7 +43,7 @@ VARIANTS = (("zero_shot", False), ("adapted", True))
 # Setting 1 pretrains on the test webs' own pools, so its variants are not zero-shot.
 SAME_WEB_NAMES = {"zero_shot": "pretrained", "adapted": "pretrained_adapted"}
 KEY_COLUMNS = ["model", "setting", "web_id", "split_seed", "fold"]
-SETTING_ORDER = {"same": 0, "study": 1, "eco": 2}  # largest jobs first
+SETTING_ORDER = {"same": 0, "web": 1, "study": 2, "eco": 3}  # largest jobs first
 def variant_name(model_name: str, setting: str, suffix: str) -> str:
     """Result row name, e.g. ``M1_zero_shot`` (unseen test webs) or ``M1_pretrained`` (Setting 1)."""
     return f"{model_name}_{SAME_WEB_NAMES[suffix] if setting == 'same' else suffix}"
@@ -60,7 +60,7 @@ def result_group(setting: str) -> str:
 
 def parse_args(description: str) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--settings", nargs="+", choices=("same", "study", "eco"), default=["study", "eco"])
+    parser.add_argument("--settings", nargs="+", choices=("same", "web", "study", "eco"), default=["study", "eco"])
     parser.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     parser.add_argument("--folds", type=int, nargs="+", help="default: every fold of each setting")
     parser.add_argument(

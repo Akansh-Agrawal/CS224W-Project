@@ -72,6 +72,14 @@ class ProtocolTests(unittest.TestCase):
         self.assertLess(len(few_case.visible), len(pool_case.visible))
         self.assertTrue(np.array_equal(few_case.candidates, pool_case.candidates))
 
+    def test_held_out_web_folds_test_every_web_once(self) -> None:
+        for seed in range(3):
+            tested = [case.web_id for fold in range(8) for case in build_cases("web", seed=seed, fold=fold)]
+            self.assertEqual(sorted(tested), list(range(290)))
+        fold = build_cases("web", seed=0, fold=0, split="train")
+        test = {case.web_id for case in build_cases("web", seed=0, fold=0)}
+        self.assertFalse({case.web_id for case in fold} & test)
+
     def test_saved_splits_are_leakage_free(self) -> None:
         summary = audit_splits()
         self.assertEqual(summary["webs"], 290)

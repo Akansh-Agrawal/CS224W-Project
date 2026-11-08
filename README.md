@@ -22,12 +22,27 @@ pip install -r requirements.txt
 
 - `data/raw_zenodo/`: Raw downloaded zenodo dataset
 - `data/processed/foodwebs.pkl`: Web wise data dict and full web df saved after preprocessing
-- `data/processed/splits.pkl`: Splits for different settings (1 to 4) generated for 3 seeds
+- `data/processed/splits.pkl`: Splits for different settings (1, 1.5, 2, 3, 4) generated for 3 seeds
 
 # Notebooks 
 
 - `notebooks/data_loader.ipynb`: contains data download, preprocessing, splits generation related functions and code
 - `notebooks/metrics.ipynb`: contains (AP, relative_AP, roc_auc_score) metrics in web_metrics, example to load processed data, function to pack metrics into a df, and a function study_level to get study level metrics
+
+# Settings
+
+Every web's links are split once per seed into a pool (80%, the links a model may see) and hidden links (20%, the test
+positives). Candidates are all pairs outside the pool. The settings differ in which webs a model is trained on:
+
+| Setting | `--settings` | Folds | Training webs for a test web | Test web seen in training? |
+|---|---|---:|---|---|
+| 1 | `same` | 1 | every web's pool, including the test web's | yes (its pool) |
+| 1.5 | `web` | 8 | random other webs (about 228), validation 25 random webs; studies may be on both sides | no |
+| 2 | `study` | 8 | webs of other studies; validation = whole other studies | no, nor its study |
+| 3 | `eco` | 5 | webs of other ecosystems; validation = whole other studies | no, nor its ecosystem |
+
+In Settings 1.5, 2 and 3 every web is a test web exactly once per seed, so all settings are scored on the same 290 webs
+and hidden links. Setting 1.5 folds are built by `web_folds` in `notebooks/data_loader.ipynb`.
 
 # Graph models
 
@@ -45,7 +60,7 @@ M1 reports two rows per test web: before and after adaptation. When the test web
 
 ```bash
 python scripts/run_m0_evaluation.py --all-webs --workers 8 --out results/m0/same_v1   # M0 per web
-python scripts/run_m1_evaluation.py --settings same study eco --workers 4 --out results/m1
+python scripts/run_m1_evaluation.py --settings same web study eco --workers 4 --out results/m1
 ```
 
 Runs are resumable. Every result folder `results/<model>/<setting>_v1/` holds per-run, per-web, per-study, overall and

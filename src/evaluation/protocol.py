@@ -230,7 +230,7 @@ Scorer = Callable[[dict[str, Any]], np.ndarray]
 
 
 def build_cases(
-    setting: Literal["same", "study", "eco"],
+    setting: Literal["same", "web", "study", "eco"],
     *,
     seed: int,
     fold: int = 0,
@@ -240,8 +240,9 @@ def build_cases(
 ) -> list[EvaluationCase]:
     """Build leakage-safe cases for Settings 1-4 from the saved project splits.
 
-    ``setting='same'`` is Setting 1. ``study`` and ``eco`` provide Settings 2
-    and 3. Supplying ``visible_level`` (`f00`, `f05`, `f20`, or `f50`) creates
+    ``setting='same'`` is Setting 1. ``web`` is Setting 1.5 (held-out web: random
+    web folds, studies may be on both sides). ``study`` and ``eco`` provide
+    Settings 2 and 3. Supplying ``visible_level`` (`f00`, `f05`, `f20`, or `f50`) creates
     Setting-4 cases while retaining the same candidate labels.
     """
     splits = load_splits()
@@ -414,6 +415,18 @@ def audit_splits() -> dict[str, int]:
                     test_ecosystems = {by_id[web_id]["ecosystem"] for web_id in test}
                     assert len(test_ecosystems) == 1, f"eco fold has multiple test ecosystems"
                 fold_checks += 1
+
+    # Setting 1.5 (held-out web): webs never on two sides, and every web is a test web exactly once per seed.
+    all_webs = set(by_id)
+    for seed, folds in splits["folds"].get("web", {}).items():
+        tested = []
+        for fold_id, fold in enumerate(folds):
+            train, validation, test = (set(fold[name]) for name in ("train", "val", "test"))
+            assert not (train & validation or train & test or validation & test), f"web, seed={seed}, fold={fold_id}: web overlap"
+            assert train | validation | test == all_webs, f"web, seed={seed}, fold={fold_id}: webs missing"
+            tested.extend(fold["test"])
+            fold_checks += 1
+        assert sorted(tested) == sorted(all_webs), f"web, seed={seed}: every web must be tested exactly once"
 
     return {
         "webs": len(web_index),
