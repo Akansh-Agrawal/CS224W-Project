@@ -80,3 +80,5 @@ Relative AP (AP / share of hidden links; random = 1), mean over the 23 studies, 
 | M0 per web (trained on the test web's pool only) | 41.21 | – | – | – |
 | M1 before adaptation (pretrained / zero-shot) | 39.88 | 38.84 | 36.00 | 35.66 |
 | M1 after adaptation | 43.35 | 42.97 | 41.64 | 41.66 |
+| M2 before adaptation (pretrained / zero-shot) | 40.44 | 39.40 | 36.28 | 36.59 |
+| M2 after adaptation | 43.54 | 43.12 | 41.95 | 42.02 |
