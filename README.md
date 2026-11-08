@@ -53,14 +53,16 @@ resource for each), the masked-link training recipe, and the fold-safe runner.
 |---|---|---|
 | M0 | `src/models/m0/` | Eq. 1 encoder (directed message passing with the consumer flagged) + Eq. 2 pair decoder. `M0_per_web` trains it on each test web's visible links only |
 | M1 | `src/models/m1/` | M0 pretrained on a fold's training webs, early stopping on its validation webs, then adapted with 100 steps on the test web's visible links |
+| M2 | `src/models/m2/` | M1 plus a trophic position layer: species heights learned inside the network from visible and predicted links, added as two node features (height, omnivory) |
 
-M1 reports two rows per test web: before and after adaptation. When the test web is unseen (held-out settings) they are
-`M1_zero_shot` and `M1_adapted`. In Setting 1 the test webs' pools are part of pretraining, so the rows are
+M1 and M2 report two rows per test web: before and after adaptation. When the test web is unseen (held-out settings) they are
+`M1_zero_shot` and `M1_adapted` (likewise for M2). In Setting 1 the test webs' pools are part of pretraining, so the rows are
 `M1_pretrained` and `M1_pretrained_adapted`.
 
 ```bash
 python scripts/run_m0_evaluation.py --all-webs --workers 8 --out results/m0/same_v1   # M0 per web
 python scripts/run_m1_evaluation.py --settings same web study eco --workers 4 --out results/m1
+python scripts/run_m2_evaluation.py --settings same web study eco --workers 4 --out results/m2
 ```
 
 Runs are resumable. Every result folder `results/<model>/<setting>_v1/` holds per-run, per-web, per-study, overall and

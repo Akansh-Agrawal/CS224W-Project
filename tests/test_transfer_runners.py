@@ -7,7 +7,10 @@ import unittest
 
 from src.models.common.runner import load_spec, result_group, variant_name
 
-KEYS = (("m1", "M1"),)
+KEYS = (
+    ("m1", "M1"),
+    ("m2", "M2"),
+)
 
 
 class TransferRunnerTests(unittest.TestCase):
