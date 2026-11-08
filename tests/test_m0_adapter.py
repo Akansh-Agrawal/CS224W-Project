@@ -17,9 +17,9 @@ class M0AdapterSmokeTest(unittest.TestCase):
     def test_m0_scores_framework_candidates(self) -> None:
         case = build_cases("same", seed=0, web_ids=[98])[0]
         result = evaluate_case(
-            "M0_query_gnn",
+            "M0_per_web",
             case,
-            make_m0_scorer(epochs=1, hidden_dim=8),
+            make_m0_scorer(steps=2, hidden_dim=8, num_layers=1),
         )
         self.assertGreaterEqual(result["ap"], 0.0)
         self.assertLessEqual(result["ap"], 1.0)

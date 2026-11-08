@@ -1,1 +1,1 @@
-"""Project-native query-conditioned directed GNN baseline."""
+"""Project-native query-conditioned directed GNN base model (M0)."""

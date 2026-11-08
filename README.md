@@ -28,3 +28,26 @@ pip install -r requirements.txt
 
 - `notebooks/data_loader.ipynb`: contains data download, preprocessing, splits generation related functions and code
 - `notebooks/metrics.ipynb`: contains (AP, relative_AP, roc_auc_score) metrics in web_metrics, example to load processed data, function to pack metrics into a df, and a function study_level to get study level metrics
+
+# Graph models
+
+`src/models/common/` holds the shared batched backbone (one forward pass flags a batch of consumers and scores every
+resource for each), the masked-link training recipe, and the fold-safe runner.
+
+| ID | Folder | What it is |
+|---|---|---|
+| M0 | `src/models/m0/` | Eq. 1 encoder (directed message passing with the consumer flagged) + Eq. 2 pair decoder. `M0_per_web` trains it on each test web's visible links only |
+| M1 | `src/models/m1/` | M0 pretrained on a fold's training webs, early stopping on its validation webs, then adapted with 100 steps on the test web's visible links |
+
+M1 reports two rows per test web: before and after adaptation. When the test web is unseen (held-out settings) they are
+`M1_zero_shot` and `M1_adapted`. In Setting 1 the test webs' pools are part of pretraining, so the rows are
+`M1_pretrained` and `M1_pretrained_adapted`.
+
+```bash
+python scripts/run_m0_evaluation.py --all-webs --workers 8 --out results/m0/same_v1   # M0 per web
+python scripts/run_m1_evaluation.py --settings same study eco --workers 4 --out results/m1
+```
+
+Runs are resumable. Every result folder `results/<model>/<setting>_v1/` holds per-run, per-web, per-study, overall and
+consolidated tables and the run config. Fold checkpoints (`results/checkpoints/`) are git-ignored and rebuilt by the
+runner.

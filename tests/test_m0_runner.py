@@ -9,7 +9,7 @@ from scripts.run_m0_evaluation import MODEL_NAME, parse_args
 
 class M0RunnerTests(unittest.TestCase):
     def test_runner_model_name(self) -> None:
-        self.assertEqual(MODEL_NAME, "M0_query_gnn")
+        self.assertEqual(MODEL_NAME, "M0_per_web")
 
     def test_runner_parser_exists(self) -> None:
         self.assertTrue(callable(parse_args))

@@ -1,8 +1,11 @@
-"""Leakage-safe graph and pair features used by M0."""
+"""Leakage-safe structural pair features ``z(u, v)`` used by M0 (Eq. 2)."""
 
 from __future__ import annotations
 
 import numpy as np
+import torch
+
+from src.models.common.graph import dense_adjacency, structural_pair_features
 
 
 def pair_features(
@@ -10,28 +13,14 @@ def pair_features(
     visible_edges: np.ndarray,
     queries: np.ndarray,
 ) -> np.ndarray:
-    """Build structural pair features from visible edges only.
+    """Structural features of ``(prey, consumer)`` queries from visible edges only.
 
-    Features are shared predecessors, shared successors, reverse-link flag,
-    and the visible edge density. The query edge is never added.
+    Returns the eight signals of ``src.models.common.graph.structural_pair_features``
+    (diet and consumer similarity, reverse link, degrees, two-step paths) for
+    each query. The query edge itself is never added to the graph.
     """
-    edges = np.asarray(visible_edges, dtype=int)
-    queries = np.asarray(queries, dtype=int)
-    adjacency = np.zeros((num_nodes, num_nodes), dtype=bool)
-    adjacency[edges[:, 0], edges[:, 1]] = True
-    predecessors = adjacency.T @ adjacency
-    successors = adjacency @ adjacency.T
-    density = len(edges) / max(num_nodes * (num_nodes - 1), 1)
-
-    return np.asarray(
-        [
-            [
-                predecessors[source, target],
-                successors[source, target],
-                adjacency[target, source],
-                density,
-            ]
-            for source, target in queries
-        ],
-        dtype=np.float32,
-    )
+    queries = np.asarray(queries, dtype=int).reshape(-1, 2)
+    adjacency = torch.from_numpy(dense_adjacency(num_nodes, visible_edges))
+    consumers, inverse = np.unique(queries[:, 1], return_inverse=True)
+    features = structural_pair_features(adjacency, torch.as_tensor(consumers, dtype=torch.long))
+    return features[torch.as_tensor(inverse), torch.as_tensor(queries[:, 0])].numpy()

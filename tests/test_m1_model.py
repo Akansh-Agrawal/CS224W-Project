@@ -6,30 +6,26 @@ import unittest
 
 import numpy as np
 
-from src.models.m1.training import (
-    adapt_m1,
-    build_web_examples,
-    pretrain_m1,
-    score_m1,
-)
+from src.models.common.training import TrainingConfig
+from src.models.m1.training import SPEC, adapt_m1, pretrain_m1, score_m1
+from tests.test_common_backbone import toy_web
 
 
 class M1ModelTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.features = np.asarray(
-            [[0.0, 1.0], [1.0, 2.0], [0.0, 3.0], [1.0, 4.0]],
-            dtype=np.float32,
-        )
-        self.edges = np.asarray([[0, 1], [1, 2], [2, 3], [0, 3]], dtype=int)
-        self.candidates = np.asarray([[0, 2], [3, 0]], dtype=int)
-
     def test_pretrain_adapt_and_score(self) -> None:
-        examples = build_web_examples(self.features, self.edges, seed=3)
-        pretrained = pretrain_m1([examples], seed=3, epochs=1, hidden_dim=8)
-        adapted = adapt_m1(pretrained, examples, seed=3, steps=1)
-        scores = score_m1(adapted, self.features, self.edges, self.candidates)
+        webs = [toy_web(seed=seed) for seed in range(3)]
+        config = TrainingConfig(steps=3, eval_every=3, adapt_steps=1, batch_consumers=4, adapt_batch_consumers=4)
+        validation = [(webs[2], webs[2].edges[:6], webs[2].edges[6:])]
+        pretrained = pretrain_m1(webs[:2], validation, seed=3, config=config)
+        adapted = adapt_m1(pretrained, webs[2], seed=3, config=config)
+        candidates = np.asarray([[0, 4], [5, 1]], dtype=int)
+        scores = score_m1(adapted, webs[2].node_features, webs[2].edges, candidates)
         self.assertEqual(scores.shape, (2,))
         self.assertTrue(np.isfinite(scores).all())
+
+    def test_spec_reports_zero_shot_and_adapted(self) -> None:
+        self.assertEqual(SPEC.name, "M1")
+        self.assertNotEqual(SPEC.model_seed, 0)
 
 
 if __name__ == "__main__":

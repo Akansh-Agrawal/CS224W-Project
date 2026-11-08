@@ -1,141 +1,76 @@
-"""Pretraining and target-web adaptation for M1."""
+"""Pretraining across webs and target-web adaptation for M1.
+
+M1 pretrains M0 on the fold's training webs (masked-link steps, one web per
+step drawn by size, early stopping on the validation studies) and adapts a
+copy to each test web with a few gradient steps on its visible links. One run
+reports both. On unseen test webs (Settings 2 and 3) they are ``M1_zero_shot``
+(the zero-shot M0 of the proposal) and ``M1_adapted`` (= M1). In Setting 1 the
+test webs' pools are part of pretraining, so the rows are ``M1_pretrained`` and
+``M1_pretrained_adapted``.
+"""
 
 from __future__ import annotations
 
-import copy
-import random
-from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-import torch
-from torch import nn
 
-from src.models.m0.features import pair_features
+from src.models.common.graph import WebGraph, build_web_graph
+from src.models.common.spec import ModelSpec
+from src.models.common.training import (
+    GraphBuilder,
+    TrainingConfig,
+    WebRecord,
+    adapt,
+    pretrain,
+    score_probabilities,
+)
+from src.models.m0.data import FEATURE_COLUMNS
 from src.models.m0.model import M0LinkPredictor
 
-
-@dataclass(frozen=True)
-class WebTrainingExamples:
-    node_features: np.ndarray
-    graph_edges: np.ndarray
-    queries: np.ndarray
-    labels: np.ndarray
+HYPERPARAMETERS = {"hidden_dim": 48, "num_layers": 3, "dropout": 0.1}
+CONFIG = TrainingConfig()
 
 
-def _unknown_pairs(num_nodes: int, visible_edges: np.ndarray) -> np.ndarray:
-    visible = set(map(tuple, np.asarray(visible_edges, dtype=int)))
-    return np.asarray(
-        [
-            (source, target)
-            for source in range(num_nodes)
-            for target in range(num_nodes)
-            if source != target and (source, target) not in visible
-        ],
-        dtype=int,
-    )
+def build_m1(context: Any = None) -> M0LinkPredictor:
+    return M0LinkPredictor(len(FEATURE_COLUMNS), **HYPERPARAMETERS)
 
 
-def build_web_examples(
-    node_features: np.ndarray,
-    visible_edges: np.ndarray,
-    *,
-    seed: int,
-    negative_ratio: int = 1,
-) -> WebTrainingExamples:
-    """Create leakage-safe internal examples from one visible web."""
-    if negative_ratio < 1:
-        raise ValueError("negative_ratio must be positive")
-    visible = np.asarray(visible_edges, dtype=int)
-    if len(visible) < 2:
-        raise ValueError("M1 requires at least two visible links per web")
+def graph_builder(context: Any = None) -> GraphBuilder:
+    def build(web: WebRecord, visible: np.ndarray, training: bool, rng: np.random.Generator | None) -> WebGraph:
+        return build_web_graph(web.node_features, visible)
 
-    rng = random.Random(seed)
-    ordered = sorted(map(tuple, visible))
-    inner_count = max(1, int(0.8 * len(ordered)))
-    inner_edges = np.asarray(rng.sample(ordered, inner_count), dtype=int)
-    positive = np.asarray(sorted(set(ordered) - set(map(tuple, inner_edges))), dtype=int)
-    unknown = _unknown_pairs(len(node_features), visible)
-    negative_count = min(len(unknown), negative_ratio * len(positive))
-    if negative_count == 0:
-        raise ValueError("M1 could not create negative examples")
-    negative = unknown[rng.sample(range(len(unknown)), negative_count)]
-    return WebTrainingExamples(
-        node_features=np.asarray(node_features, dtype=np.float32),
-        graph_edges=inner_edges,
-        queries=np.concatenate([positive, negative]),
-        labels=np.asarray([1.0] * len(positive) + [0.0] * len(negative), dtype=np.float32),
-    )
+    return build
 
 
-def _score_logits(model: M0LinkPredictor, examples: WebTrainingExamples) -> torch.Tensor:
-    features = torch.tensor(examples.node_features, dtype=torch.float32)
-    edges = torch.tensor(examples.graph_edges.T, dtype=torch.long)
-    queries = torch.tensor(examples.queries, dtype=torch.long)
-    pairs = torch.tensor(
-        pair_features(len(examples.node_features), examples.graph_edges, examples.queries)
-    )
-    return model(features, edges, queries, pairs)
+SPEC = ModelSpec(
+    name="M1",
+    description="M0 (directed message passing with the consumer flag) pretrained on the fold's training webs; zero_shot = M0 (pretrained in Setting 1), adapted = M1",
+    config=CONFIG,
+    make_model=build_m1,
+    make_graph_builder=graph_builder,
+    hyperparameters=HYPERPARAMETERS,
+    model_seed=50_000,
+)
 
 
 def pretrain_m1(
-    training_examples: list[WebTrainingExamples],
+    training_webs: list[WebRecord],
+    validation: list[tuple[WebRecord, np.ndarray, np.ndarray]],
     *,
-    seed: int = 0,
-    epochs: int = 1,
-    hidden_dim: int = 32,
-    num_layers: int = 2,
+    seed: int,
+    config: TrainingConfig = CONFIG,
 ) -> M0LinkPredictor:
     """Pretrain M0 weights on fold-training webs only."""
-    if not training_examples:
-        raise ValueError("M1 pretraining requires at least one training web")
-    if epochs < 1:
-        raise ValueError("epochs must be positive")
-
-    torch.manual_seed(seed)
-    model = M0LinkPredictor(
-        training_examples[0].node_features.shape[1],
-        hidden_dim=hidden_dim,
-        num_layers=num_layers,
-    )
-    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
-    loss_function = nn.BCEWithLogitsLoss()
-    model.train()
-    for _ in range(epochs):
-        order = list(range(len(training_examples)))
-        random.Random(seed).shuffle(order)
-        for index in order:
-            optimizer.zero_grad()
-            logits = _score_logits(model, training_examples[index])
-            labels = torch.tensor(training_examples[index].labels)
-            loss = loss_function(logits, labels)
-            loss.backward()
-            optimizer.step()
+    model, _ = pretrain(build_m1(), training_webs, validation, graph_builder(), config, seed=seed)
     return model
 
 
 def adapt_m1(
-    pretrained_model: M0LinkPredictor,
-    target_examples: WebTrainingExamples,
-    *,
-    seed: int,
-    steps: int = 5,
+    pretrained_model: M0LinkPredictor, target_web: WebRecord, *, seed: int, config: TrainingConfig = CONFIG
 ) -> M0LinkPredictor:
-    """Copy pretrained weights and adapt only on the target web."""
-    if steps < 1:
-        raise ValueError("adaptation steps must be positive")
-    model = copy.deepcopy(pretrained_model)
-    torch.manual_seed(seed)
-    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
-    loss_function = nn.BCEWithLogitsLoss()
-    labels = torch.tensor(target_examples.labels)
-    model.train()
-    for _ in range(steps):
-        optimizer.zero_grad()
-        loss = loss_function(_score_logits(model, target_examples), labels)
-        loss.backward()
-        optimizer.step()
-    return model
+    """Copy pretrained weights and adapt only on the target web's visible links."""
+    return adapt(pretrained_model, target_web, graph_builder(), config, seed=seed)
 
 
 def score_m1(
@@ -144,13 +79,7 @@ def score_m1(
     visible_edges: np.ndarray,
     candidate_pairs: np.ndarray,
 ) -> np.ndarray:
-    """Score candidates using the target web's complete visible graph."""
-    features = torch.tensor(node_features, dtype=torch.float32)
-    edges = torch.tensor(np.asarray(visible_edges, dtype=int).T, dtype=torch.long)
-    queries = np.asarray(candidate_pairs, dtype=int)
-    pairs = torch.tensor(pair_features(len(features), visible_edges, queries))
-    model.eval()
-    with torch.no_grad():
-        return torch.sigmoid(
-            model(features, edges, torch.tensor(queries), pairs)
-        ).numpy()
+    """Probabilities of candidate pairs using the target web's complete visible graph."""
+    probabilities = score_probabilities(model, build_web_graph(node_features, visible_edges))
+    candidates = np.asarray(candidate_pairs, dtype=int).reshape(-1, 2)
+    return probabilities[candidates[:, 0], candidates[:, 1]]
