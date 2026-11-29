@@ -1,4 +1,4 @@
-"""Fold-safe transfer evaluation shared by the M1, M3, M4, and M5 runners.
+"""Fold-safe transfer evaluation shared by the M1, M3, M4, M5, and M6 runners.
 
 One job is one ``(setting, split seed, fold)``. It pretrains on the fold's
 training webs (early stopping on its validation studies), then scores every
@@ -107,6 +107,13 @@ def _fingerprint(spec: ModelSpec) -> dict[str, Any]:
     return {"config": dataclasses.asdict(spec.config), "hyperparameters": spec.hyperparameters}
 
 
+def _context_fingerprint(context: Any) -> Any:
+    """Checkpoint-relevant fold context, e.g. M6's exact taxon vocabularies."""
+    if context is None:
+        return None
+    return dataclasses.asdict(context) if dataclasses.is_dataclass(context) else context
+
+
 # ---------------------------------------------------------------------------- job claims
 def _pid_alive(pid: int) -> bool:
     try:
@@ -182,11 +189,18 @@ def _missing_result_keys(
 
 
 def _release_completed_lock_for_retry(lock_path: Path) -> None:
-    """Release only a completed lock; never interfere with a live worker."""
+    """Release a finished or stale lock for an explicitly requested retry."""
     if not lock_path.exists():
         return
     state = lock_path.read_text().strip()
     if state == "done":
+        lock_path.unlink()
+        return
+    # A cancelled Modal container can leave a numeric PID lock on the shared
+    # Volume.  PID values have no meaning in a later container, so an explicit
+    # --retry-incomplete run reclaims it.  This helper is called only for jobs
+    # already shown to have missing output rows; do not run concurrent retries.
+    if state.isdigit():
         lock_path.unlink()
         return
     raise RuntimeError(f"cannot retry {lock_path.name}: it is claimed by process {state}")
@@ -230,12 +244,14 @@ def run_job(
             raise ValueError(f"{spec.name} trains on fixed hidden links and cannot run Setting 1 without leakage")
         train_cases = build_cases(setting, seed=seed, fold=fold, split="train")
         val_cases = build_cases(setting, seed=seed, fold=fold, split="val")
-        context = spec.make_context(train_cases + val_cases)
+        # Context can contain learned lookup tables (M6 taxonomy embeddings),
+        # so it is derived from training webs only rather than validation data.
+        context = spec.make_context(train_cases)
         build_graph = spec.make_graph_builder(context)
 
         model = spec.make_model(context).to(device)
         path = checkpoint_dir / f"{setting}_seed{seed}_fold{fold}.pt"
-        fingerprint = _fingerprint(spec)
+        fingerprint = {**_fingerprint(spec), "context": _context_fingerprint(context)}
         saved = torch.load(path, weights_only=False, map_location="cpu") if path.exists() else None
         if saved is not None and saved["fingerprint"] == fingerprint:
             model.load_state_dict(saved["state_dict"])
@@ -320,7 +336,11 @@ def main(model_key: str, description: str) -> None:
     spec = _with_overrides(load_spec(model_key), args.steps, args.adaptation_steps)
 
     out_root = (REPO_ROOT / args.out).resolve()
-    if REPO_ROOT not in out_root.parents:
+    # A mounted Modal Volume resolves outside the container's checkout even
+    # when it is mounted at ``<repo>/results``.  Keep the local guard by
+    # default, and allow only the Modal wrapper to opt in explicitly.
+    mounted_results = os.environ.get("CS224W_ALLOW_MOUNTED_RESULTS") == "1"
+    if REPO_ROOT not in out_root.parents and not mounted_results:
         raise ValueError("--out must be inside the repository")
     out_root.mkdir(parents=True, exist_ok=True)
     checkpoint_dir = REPO_ROOT / "results" / "checkpoints" / model_key / args.tag

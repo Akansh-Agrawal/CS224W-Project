@@ -17,8 +17,9 @@ from .training import GraphBuilder, TrainingConfig, WebRecord
 class ModelSpec:
     """Everything the runner needs to pretrain, adapt, and score one model.
 
-    ``make_context`` receives the fold's training and validation cases (never
-    test cases) and returns fold-level tables, such as M5's taxon vocabulary.
+    ``make_context`` receives only the fold's training cases and returns
+    fold-level tables, such as M6's learned-taxon vocabulary. Keeping
+    validation/test metadata out of the context prevents feature-level leaks.
     """
 
     name: str

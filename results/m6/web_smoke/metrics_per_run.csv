@@ -1,0 +1,3 @@
+model,setting,fold,split_seed,visible_level,web_id,web_name,study,ecosystem,num_nodes,num_visible_links,ap,base_ap,relative_ap,roc_auc,num_hidden_links,num_candidates
+M6_zero_shot,web,0,0,pool,17,AEW09,Digel et al. (2014),terrestrial belowground,134,1862,0.019491156864509314,0.02919799498746867,0.6675512093510058,0.3040313680887686,466,15960
+M6_adapted,web,0,0,pool,17,AEW09,Digel et al. (2014),terrestrial belowground,134,1862,0.019253041396932163,0.02919799498746867,0.6593960100751874,0.28735877822842676,466,15960
