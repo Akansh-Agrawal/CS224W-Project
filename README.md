@@ -55,6 +55,7 @@ resource for each), the masked-link training recipe, and the fold-safe runner.
 | M1 | `src/models/m1/` | M0 pretrained on a fold's training webs, early stopping on its validation webs, then adapted with 100 steps on the test web's visible links |
 | M2 | `src/models/m2/` | M1 plus a trophic position layer: species heights learned inside the network from visible and predicted links, added as two node features (height, omnivory) |
 | M5 | `src/models/m5/` | Proposal M5: starts from the visible-link B1 random-forest logit and learns only a cross-web, directed-GNN residual correction; B1 pair logits are cached across folds and restarts |
+| M6 | `src/models/m6/` | Taxon-hub R-GCN: shared, fold-local genus/family embeddings exchange relation-specific messages with species; unseen taxa use learned `<UNK>` hubs |
 
 M1 and M2 report two rows per test web: before and after adaptation. When the test web is unseen (held-out settings) they are
 `M1_zero_shot` and `M1_adapted` (likewise for M2). In Setting 1 the test webs' pools are part of pretraining, so the rows are
@@ -65,7 +66,19 @@ python scripts/run_m0_evaluation.py --all-webs --workers 8 --out results/m0/same
 python scripts/run_m1_evaluation.py --settings same web study eco --workers 4 --out results/m1
 python scripts/run_m2_evaluation.py --settings same web study eco --workers 4 --out results/m2
 python scripts/run_m5_evaluation.py --settings web study eco --workers 1 --out results/m5
+python scripts/run_m6_evaluation.py --settings same web study eco --workers 4 --out results/m6
 ```
+
+M6 can run on a Modal L40S GPU (one worker per GPU) with persistent remote results:
+
+```bash
+modal run --detach scripts/run_m6_modal.py --settings same,web,study,eco --tag v1
+modal volume get cs224w-m6-results /m6 results
+```
+
+If a Modal run is interrupted after it has written a fold checkpoint, resume only that fold's
+missing result rows with `modal run --detach scripts/run_m6_modal.py --settings eco --seeds 2
+--folds 0 --retry-incomplete --tag v1`.
 
 If an interrupted M5 run has a completed checkpoint but missing result rows, resume only those incomplete folds with
 `--retry-incomplete`; existing checkpoints and B1 score caches are reused.
@@ -92,5 +105,14 @@ Relative AP (AP / share of hidden links; random = 1), mean over the 23 studies, 
 | M2 before adaptation (pretrained / zero-shot) | 40.44 | 39.40 | 36.28 | 36.59 |
 | M2 after adaptation | 43.54 | 43.12 | 41.95 | 42.02 |
 | M5 B1 + graph residual (zero-shot) | – | 42.68 | 41.88 | 41.86 |
+| M6 taxon hubs before adaptation (pretrained / zero-shot) | 39.49 | 35.22 | 34.44 | 35.11 |
+| M6 taxon hubs after adaptation | 43.23 | 42.64 | 40.47 | 40.55 |
 
 M5 does not run Setting 1 because its fixed B1-residual targets would overlap with that setting's evaluated hidden links.
+
+M6 was evaluated on all 290 webs for every setting, with three split seeds (870 rows per model variant and setting).
+Its learned genus/family hubs provide transferable taxonomic information, but in this configuration they do not improve on
+the M1/M2 baselines for unseen webs: M6's zero-shot Relative AP is 35.22, 34.44, and 35.11 in Settings 1.5, 2, and 3.
+Test-web adaptation remains valuable, increasing M6 by 7.41, 6.03, and 5.44 Relative-AP points in those settings, respectively.
+After adaptation, M6 is close to M1 in Setting 1.5 (42.64 versus 42.97), but remains below M1/M2 in the study- and
+ecosystem-held-out settings. Thus, these results test the taxonomic-sharing idea but do not yet show a transfer improvement.

@@ -1,0 +1,24 @@
+[
+  {
+    "validation": [
+      {
+        "step": 2,
+        "loss": 0.6536322832107544,
+        "val_ap": 0.02110407121700804
+      }
+    ],
+    "best_step": 2,
+    "best_val_ap": 0.02110407121700804,
+    "seconds": 0.8,
+    "final_train_loss": 0.6536322832107544,
+    "setting": "web",
+    "seed": 0,
+    "fold": 0,
+    "device": "cuda",
+    "evaluation_seconds": 0.3,
+    "mean_relative_ap": {
+      "M6_zero_shot": 0.67,
+      "M6_adapted": 0.66
+    }
+  }
+]
