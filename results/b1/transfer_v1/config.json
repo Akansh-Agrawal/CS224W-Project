@@ -1,0 +1,20 @@
+{
+  "model": "B1_pooled_topology_RF",
+  "description": "Pooled B1 transfer variant; shared topology-only feature set",
+  "training_webs": "fold train webs only; visible pool links only",
+  "dropout": "within each training web, retain 80% of visible pool links; remaining 20% are positives",
+  "negative_sampling": "B1 unobserved-pair pool, capped at 10000 examples per training web",
+  "features": "B1 upstream topology predictors, K=3; no web-specific trait predictors",
+  "tuning": "B1 upstream RF grid and five-fold stratified PR-AUC selection on a seeded 25000-row sample; final forest uses all pooled examples",
+  "settings": [
+    "web",
+    "study",
+    "eco"
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "folds": "all"
+}

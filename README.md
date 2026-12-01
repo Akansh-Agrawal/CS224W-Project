@@ -99,6 +99,8 @@ Relative AP (AP / share of hidden links; random = 1), mean over the 23 studies, 
 
 | Model | Setting 1 | Setting 1.5 | Setting 2 | Setting 3 |
 |---|---:|---:|---:|---:|
+| B1 full RF (per-web, includes species traits) | 39.97 | – | – | – |
+| B1 pooled topology RF (transfer variant) | – | 41.38 | 40.64 | 40.10 |
 | M0 per web (trained on the test web's pool only) | 41.21 | – | – | – |
 | M1 before adaptation (pretrained / zero-shot) | 39.88 | 38.84 | 36.00 | 35.66 |
 | M1 after adaptation | 43.35 | 42.97 | 41.64 | 41.66 |
@@ -107,6 +109,22 @@ Relative AP (AP / share of hidden links; random = 1), mean over the 23 studies, 
 | M5 B1 + graph residual (zero-shot) | – | 42.68 | 41.88 | 41.86 |
 | M6 taxon hubs before adaptation (pretrained / zero-shot) | 39.49 | 35.22 | 34.44 | 35.11 |
 | M6 taxon hubs after adaptation | 43.23 | 42.64 | 40.47 | 40.55 |
+
+The pooled B1 transfer variant can be run with:
+
+```bash
+python scripts/run_b1_transfer_evaluation.py --settings web study eco --out results/b1/transfer_v1
+```
+
+This is a transfer variant of the external baseline, not the unchanged per-web B1 model. It pools dropout-derived
+training examples from each fold's training webs and uses B1's shared topology predictors. It retains the upstream
+80/20 within-web dropout, sampled unobserved-pair negatives, random oversampling, the full random-forest parameter grid,
+and PR-AUC tuning objective. To make pooled tuning tractable, five-fold parameter selection uses a seeded, stratified
+25,000-row sample; the selected forest is then fit on every pooled training example. It omits web-specific
+species-trait predictors because their schemas are not consistently
+shared across webs. The per-web S1 B1 result remains in `results/b1/same_v1`.
+The completed transfer run scores all 290 webs at each of three split seeds in Settings 1.5, 2, and 3; its
+Relative AP values are macro-averaged across 23 studies, matching the report aggregation used elsewhere in this table.
 
 M5 does not run Setting 1 because its fixed B1-residual targets would overlap with that setting's evaluated hidden links.
 

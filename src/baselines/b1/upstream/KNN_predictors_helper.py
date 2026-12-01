@@ -434,6 +434,15 @@ def KNN_predictor_neighborset(G, edges, K, mode, details):
         
     KNN_out = []
     KNN_in = []
+    # This nearest-neighbor list depends only on the graph and the source node,
+    # not on the candidate pair. Reuse it across pairs to avoid rescanning the
+    # full node-distance matrix for every candidate (same deterministic list).
+    knn_cache = {}
+
+    def cached_knn(index):
+        if index not in knn_cache:
+            knn_cache[index] = find_KNN_from_matrix(distance_matrix, index, K, False)
+        return knn_cache[index]
 
     for edge in edges:
         
@@ -449,7 +458,7 @@ def KNN_predictor_neighborset(G, edges, K, mode, details):
         # Out direction i to j
         
         # Get the K nearest neighbors to node i (note can be more if ties @ maximum KNN distance - sample=False)
-        ii = find_KNN_from_matrix(distance_matrix, edge_i, K, False)
+        ii = cached_knn(edge_i)
         
         if details:
             print(ii)
@@ -476,7 +485,7 @@ def KNN_predictor_neighborset(G, edges, K, mode, details):
             print(f"edge_j_id : {edge_j_id}")
         
         # Get the K nearest neighbors to node j (note can be more if ties @ maximum KNN distance - sample=False)
-        ii = find_KNN_from_matrix(distance_matrix, edge_j, K, False)
+        ii = cached_knn(edge_j)
         
         if details:
             print(ii)
