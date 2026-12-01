@@ -101,6 +101,7 @@ Relative AP (AP / share of hidden links; random = 1), mean over the 23 studies, 
 |---|---:|---:|---:|---:|
 | B1 full RF (per-web, includes species traits) | 39.97 | – | – | – |
 | B1 pooled topology RF (transfer variant) | – | 41.38 | 40.64 | 40.10 |
+| B1 pooled shared-trait RF (transfer variant) | – | 36.70 | 34.88 | 34.67 |
 | M0 per web (trained on the test web's pool only) | 41.21 | – | – | – |
 | M1 before adaptation (pretrained / zero-shot) | 39.88 | 38.84 | 36.00 | 35.66 |
 | M1 after adaptation | 43.35 | 42.97 | 41.64 | 41.66 |
@@ -115,6 +116,19 @@ The pooled B1 transfer variant can be run with:
 ```bash
 python scripts/run_b1_transfer_evaluation.py --settings web study eco --out results/b1/transfer_v1
 ```
+
+The shared-trait B1 transfer run is reproducible with:
+
+```bash
+python scripts/run_b1_vanilla_transfer_evaluation.py --settings web study eco --seeds 0 1 2 --workers 4 --out results/b1/vanilla_transfer_v1
+```
+
+This variant uses the upstream B1 feature pipeline and forest settings with pooled dropout examples, but can only carry
+traits that align across all graphs: `log_mass` and `met_invertebrate`. Its macro Relative AP is 36.70, 34.88, and
+34.67 in Settings 1.5, 2, and 3, respectively. This is below the topology-only pooled B1 variant in all three settings;
+adding the two globally shared trait predictors did not improve transfer in this run. It is not the unchanged per-web
+B1 model: the other B1 trait predictors are omitted because the trait schemas differ between graphs. Run metrics,
+aggregates, fold models, feature caches, and configuration are stored in `results/b1/vanilla_transfer_v1/`.
 
 This is a transfer variant of the external baseline, not the unchanged per-web B1 model. It pools dropout-derived
 training examples from each fold's training webs and uses B1's shared topology predictors. It retains the upstream

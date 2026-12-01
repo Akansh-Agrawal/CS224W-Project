@@ -1,0 +1,24 @@
+{
+  "model": "B1_vanilla_shared_traits_RF",
+  "description": "Pooled upstream B1 feature pipeline and RF; only globally shared traits",
+  "shared_traits": [
+    "log_mass",
+    "met_invertebrate"
+  ],
+  "features": "all upstream B1 topology, trait-value, trait-distance, and trait-KNN predictors for shared traits",
+  "training_webs": "fold train webs only; visible pool links only",
+  "dropout": "within each training web retain 80% of its visible pool edges; remaining 20% are positive examples",
+  "negative_sampling": "B1 unobserved-pair pool, capped at 10000 per training web",
+  "tuning": "upstream B1 RF grid and five-fold stratified PR-AUC on a seeded 25000-row sample; final fit uses all pooled examples",
+  "settings": [
+    "web",
+    "study",
+    "eco"
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "folds": "all"
+}

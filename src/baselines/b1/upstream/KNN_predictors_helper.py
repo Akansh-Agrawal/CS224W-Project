@@ -75,6 +75,19 @@ def KNN_predictor(G, edges, norm_attr_dict, K, norm, details):
         print(d)
     
     tree = cKDTree(d)
+    # The nearest-neighbor query for an endpoint is identical across every
+    # candidate pair containing that endpoint. Preserve upstream ordering while
+    # querying each node only once per feature-generation call.
+    nearest_cache = {}
+
+    def nearest_indices(node):
+        if node not in nearest_cache:
+            _, indices = zip(*sorted(
+                zip(*tree.query(norm_attr_dict[node], k=list(range(1, K + 2)), p=norm)),
+                key=lambda item: item[0],
+            ))
+            nearest_cache[node] = indices
+        return nearest_cache[node]
     
     KNN_in = []
     KNN_out = []
@@ -92,7 +105,7 @@ def KNN_predictor(G, edges, norm_attr_dict, K, norm, details):
         # Out direction i to j
         
         # Get the K nearest neighbors to node i (add 1 to exclude the node itself)
-        _, ii = zip(*sorted(zip(*tree.query(norm_attr_dict[edge_i], k=list(range(1,K+2)), p=norm)), key=lambda x: x[0]))
+        ii = nearest_indices(edge_i)
         
         if details:
             print(ii)
@@ -121,7 +134,7 @@ def KNN_predictor(G, edges, norm_attr_dict, K, norm, details):
             print(norm_attr_dict[edge_j])
         
         # Get the K nearest neighbors to node j (add 1 to exclude the node itself)
-        _, ii = zip(*sorted(zip(*tree.query(norm_attr_dict[edge_j], k=list(range(1,K+2)), p=norm)), key=lambda x: x[0]))
+        ii = nearest_indices(edge_j)
         
         if details:
             print(ii)
@@ -370,7 +383,6 @@ Returns:
 The K nearest neighbors
 '''
 def find_KNN_from_matrix(distance_matrix, index, K, sample):
-           
     nn_indices = []
     nn_dists = []
     for x in range(0,K):
@@ -438,6 +450,8 @@ def KNN_predictor_neighborset(G, edges, K, mode, details):
     # not on the candidate pair. Reuse it across pairs to avoid rescanning the
     # full node-distance matrix for every candidate (same deterministic list).
     knn_cache = {}
+    out_neighbor_cache = {node: set(G.successors(node)) for node in nodes}
+    in_neighbor_cache = {node: set(G.predecessors(node)) for node in nodes}
 
     def cached_knn(index):
         if index not in knn_cache:
@@ -467,7 +481,7 @@ def KNN_predictor_neighborset(G, edges, K, mode, details):
         for index in ii:
             nn_id = index_id_map[index]
             if nn_id != edge_i_id: # ignore self
-                out_neighbors = get_out_neighbor_set(G, nn_id)
+                out_neighbors = out_neighbor_cache[nn_id]
 
                 if details:
                     print(f"node: {nn_id}")
@@ -494,7 +508,7 @@ def KNN_predictor_neighborset(G, edges, K, mode, details):
         for index in ii:
             nn_id = index_id_map[index]
             if nn_id != edge_j_id: # ignore self
-                in_neighbors = get_in_neighbor_set(G, nn_id)
+                in_neighbors = in_neighbor_cache[nn_id]
 
                 if details:
                     print(f"node: {nn_id}")
@@ -544,6 +558,14 @@ def KNN_predictor_jaccard_attr(G, edges, attr_dict, K, details):
         
     KNN_out = []
     KNN_in = []
+    out_neighbor_cache = {node: set(G.successors(node)) for node in nodes}
+    in_neighbor_cache = {node: set(G.predecessors(node)) for node in nodes}
+    knn_cache = {}
+
+    def cached_knn(index):
+        if index not in knn_cache:
+            knn_cache[index] = find_KNN_from_matrix(distance_matrix, index, K, False)
+        return knn_cache[index]
 
     for edge in edges:
         
@@ -559,7 +581,7 @@ def KNN_predictor_jaccard_attr(G, edges, attr_dict, K, details):
         # Out direction i to j
         
         # Get the K nearest neighbors to node i (can be more than K if ties for max distance)
-        ii = find_KNN_from_matrix(distance_matrix, edge_i, K, False)
+        ii = cached_knn(edge_i)
         
         if details:
             print(ii)
@@ -568,7 +590,7 @@ def KNN_predictor_jaccard_attr(G, edges, attr_dict, K, details):
         for index in ii:
             nn_id = index_id_map[index]
             if nn_id != edge_i_id: # ignore self
-                out_neighbors = get_out_neighbor_set(G, nn_id)
+                out_neighbors = out_neighbor_cache[nn_id]
 
                 if details:
                     print(f"node: {nn_id}")
@@ -586,7 +608,7 @@ def KNN_predictor_jaccard_attr(G, edges, attr_dict, K, details):
             print(f"edge_j_id : {edge_j_id}")
         
         # Get the K nearest neighbors to node j (can be more than K if ties for max distance)
-        ii = find_KNN_from_matrix(distance_matrix, edge_j, K, False)
+        ii = cached_knn(edge_j)
         
         if details:
             print(ii)
@@ -595,7 +617,7 @@ def KNN_predictor_jaccard_attr(G, edges, attr_dict, K, details):
         for index in ii:
             nn_id = index_id_map[index]
             if nn_id != edge_j_id: # ignore self
-                in_neighbors = get_in_neighbor_set(G, nn_id)
+                in_neighbors = in_neighbor_cache[nn_id]
 
                 if details:
                     print(f"node: {nn_id}")
