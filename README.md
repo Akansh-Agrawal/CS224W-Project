@@ -142,6 +142,40 @@ Relative AP values are macro-averaged across 23 studies, matching the report agg
 
 M5 does not run Setting 1 because its fixed B1-residual targets would overlap with that setting's evaluated hidden links.
 
+### M1/M2 mechanism ablations
+
+All ablations use the same study- and ecosystem-held-out splits, three seeds, and 290 test webs as the full models.
+Relative AP is reported before and after target-web adaptation.
+
+| GNN variant | Setting 2 zero-shot | Setting 2 adapted | Setting 3 zero-shot | Setting 3 adapted |
+|---|---:|---:|---:|---:|
+| Full M1 | 36.00 | 41.64 | 35.66 | 41.66 |
+| M1 without node traits | 39.24 | 41.60 | 38.55 | 41.61 |
+| M1 without handcrafted pair features | 20.36 | 37.55 | 17.28 | 36.74 |
+| M2 with fixed visible-link trophic features | 36.62 | 42.72 | 35.27 | 42.17 |
+| Full M2 | 36.28 | 41.95 | 36.59 | 42.02 |
+
+The eight handcrafted pair features are the dominant source of M1's zero-shot transfer: removing them lowers Relative AP
+by 15.64 points in Setting 2 and 18.38 points in Setting 3. Removing the current node-trait block does not reduce
+performance; zero-shot Relative AP instead rises by 3.24 and 2.89 points, while adapted performance is essentially
+unchanged. Thus, in this dataset the transferable signal is primarily visible food-web topology rather than the present
+trait encoding. Fixed trophic height and omnivory from visible links improve adapted performance over M1 in both settings
+(+1.08 in Setting 2 and +0.51 in Setting 3). The full M2 predicted-link feedback loop provides no consistent additional
+gain over these fixed trophic features.
+
+The variants are reproducible locally with:
+
+```bash
+python scripts/run_model_ablation_evaluation.py --variant m1_no_traits --settings study eco --workers 4
+```
+
+On Modal, run one variant at a time on an L40S GPU, then download its persistent results:
+
+```bash
+modal run --detach scripts/run_model_ablation_modal.py --variant m1_no_traits --settings study,eco
+modal volume get --force cs224w-ablation-results /ablations results
+```
+
 M6 was evaluated on all 290 webs for every setting, with three split seeds (870 rows per model variant and setting).
 Its learned genus/family hubs provide transferable taxonomic information, but in this configuration they do not improve on
 the M1/M2 baselines for unseen webs: M6's zero-shot Relative AP is 35.22, 34.44, and 35.11 in Settings 1.5, 2, and 3.

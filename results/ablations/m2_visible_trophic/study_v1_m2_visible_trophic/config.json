@@ -1,0 +1,49 @@
+{
+  "model": "M2_visible_trophic",
+  "description": "M1 with fixed trophic height and omnivory computed from visible links only",
+  "models": [
+    "M2_visible_trophic_adapted",
+    "M2_visible_trophic_zero_shot"
+  ],
+  "split_source": "data/processed/splits.pkl",
+  "pretraining": "fold training webs only (their 80% pool); early stopping on the fold's validation studies",
+  "adaptation": "a copy fine-tuned on the test web's visible links only; skipped below min_adapt_links",
+  "settings_requested": [
+    "study",
+    "eco"
+  ],
+  "visible_levels_requested": [],
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "folds": "all",
+  "requested_web_ids": "all",
+  "training": {
+    "steps": 3000,
+    "batch_consumers": 32,
+    "learning_rate": 0.002,
+    "weight_decay": 0.0001,
+    "warmup_steps": 0,
+    "pos_weight": 3.0,
+    "eval_every": 150,
+    "patience": 6,
+    "adapt_steps": 100,
+    "adapt_learning_rate": 0.0005,
+    "adapt_batch_consumers": 32,
+    "hide_fraction": 0.2,
+    "min_adapt_links": 5,
+    "score_chunk": 64
+  },
+  "hyperparameters": {
+    "hidden_dim": 48,
+    "num_layers": 3,
+    "dropout": 0.1,
+    "ablation": "m2_visible_trophic"
+  },
+  "checkpoints": "results/checkpoints/ablation/v1_m2_visible_trophic",
+  "result_settings": [
+    "study"
+  ]
+}
