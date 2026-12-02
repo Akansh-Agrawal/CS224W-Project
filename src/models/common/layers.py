@@ -65,10 +65,19 @@ class PairDecoder(nn.Module):
     tensor, rows prey) to ``z(u, v)``, e.g. C2's related-species link rates.
     """
 
-    def __init__(self, hidden_dim: int, node_feature_dim: int, extra_pair_dim: int = 0) -> None:
+    def __init__(
+        self,
+        hidden_dim: int,
+        node_feature_dim: int,
+        extra_pair_dim: int = 0,
+        *,
+        include_structural_features: bool = True,
+    ) -> None:
         super().__init__()
         self.extra_pair_dim = extra_pair_dim
-        input_dim = hidden_dim + 2 * node_feature_dim + 1 + NUM_PAIR_FEATURES + extra_pair_dim
+        self.include_structural_features = include_structural_features
+        structural_dim = NUM_PAIR_FEATURES if include_structural_features else 0
+        input_dim = hidden_dim + 2 * node_feature_dim + 1 + structural_dim + extra_pair_dim
         self.mlp = nn.Sequential(
             nn.Linear(input_dim, hidden_dim),
             nn.ReLU(),
@@ -79,8 +88,9 @@ class PairDecoder(nn.Module):
 
     def forward(self, graph: WebGraph, states: torch.Tensor, consumers: torch.Tensor) -> torch.Tensor:
         pairs = pair_inputs(graph.node_features, consumers)
-        structure = structural_pair_features(graph.adjacency, consumers)
-        parts = [states, pairs, structure]
+        parts = [states, pairs]
+        if self.include_structural_features:
+            parts.append(structural_pair_features(graph.adjacency, consumers))
         if self.extra_pair_dim:
             parts.append(graph.extra["pair"][:, consumers].permute(1, 0, 2))
         return self.mlp(torch.cat(parts, dim=-1)).squeeze(-1)
