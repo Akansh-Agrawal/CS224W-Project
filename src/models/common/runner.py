@@ -53,9 +53,20 @@ def load_spec(model_key: str) -> ModelSpec:
     return importlib.import_module(f"src.models.{model_key}.training").SPEC
 
 
+LEVEL_PREFIXES = {"study": "few", "web": "web_few", "eco": "eco_few"}  # Setting 4 rows of each held-out setting
+
+
+def level_setting(setting: str, level: str | None) -> str:
+    """Row setting of a Setting 4 level: ``few_f05`` (study, as before), ``web_few_f05`` or ``eco_few_f05``."""
+    return setting if level is None else f"{LEVEL_PREFIXES[setting]}_{level}"
+
+
 def result_group(setting: str) -> str:
-    """Output folder stem: few-link rows of every level share one folder."""
-    return "few" if setting.startswith("few_") else setting
+    """Output folder stem: few-link rows of every level share one folder per held-out setting."""
+    for prefix in ("web_few", "eco_few", "few"):
+        if setting.startswith(f"{prefix}_"):
+            return prefix
+    return setting
 
 
 def parse_args(description: str) -> argparse.Namespace:
@@ -68,7 +79,7 @@ def parse_args(description: str) -> argparse.Namespace:
         nargs="*",
         choices=("f00", "f05", "f20", "f50"),
         default=[],
-        help="Setting 4 levels, scored with the Setting 2 (study) checkpoints",
+        help="Setting 4 levels, scored with the checkpoints of each held-out setting (web, study, eco)",
     )
     parser.add_argument("--web-ids", type=int, nargs="+")
     parser.add_argument("--steps", type=int, help="override the pretraining step budget")
@@ -178,7 +189,7 @@ def _missing_result_keys(
     missing: set[tuple] = set()
     variants = [(suffix, adapted) for suffix, adapted in VARIANTS if spec.adapts or not adapted]
     for level in [None, *levels]:
-        row_setting = setting if level is None else f"few_{level}"
+        row_setting = level_setting(setting, level)
         cases = build_cases(setting, seed=seed, fold=fold, split="test", visible_level=level, web_ids=web_ids)
         for case in cases:
             for suffix, _ in variants:
@@ -249,9 +260,13 @@ def run_job(
         context = spec.make_context(train_cases)
         build_graph = spec.make_graph_builder(context)
 
+        # Seeded initial weights, so a retrained fold is reproducible (offset keeps it apart from the training seed).
+        torch.manual_seed(spec.model_seed + 100 * fold + seed + 7_919)
         model = spec.make_model(context).to(device)
         path = checkpoint_dir / f"{setting}_seed{seed}_fold{fold}.pt"
-        fingerprint = {**_fingerprint(spec), "context": _context_fingerprint(context)}
+        fingerprint = _fingerprint(spec)
+        if context is not None:  # only models with a fold context (M6); keeps the saved M1/M2/M5 fingerprints valid
+            fingerprint["context"] = _context_fingerprint(context)
         saved = torch.load(path, weights_only=False, map_location="cpu") if path.exists() else None
         if saved is not None and saved["fingerprint"] == fingerprint:
             model.load_state_dict(saved["state_dict"])
@@ -282,7 +297,7 @@ def run_job(
         started = time.time()
         for level in [None, *levels]:
             cases = build_cases(setting, seed=seed, fold=fold, split="test", visible_level=level, web_ids=web_ids)
-            row_setting = setting if level is None else f"few_{level}"
+            row_setting = level_setting(setting, level)
             for case in cases:
                 for suffix, _ in variants:
                     name = variant_name(spec.name, row_setting, suffix)
@@ -372,7 +387,7 @@ def main(model_key: str, description: str) -> None:
             fold_count = len(splits["folds"][setting][seed])
             for fold in args.folds if args.folds is not None else range(fold_count):
                 if fold < fold_count:
-                    jobs.append((setting, seed, fold, args.visible_levels if setting == "study" else []))
+                    jobs.append((setting, seed, fold, args.visible_levels if setting != "same" else []))
     if args.retry_incomplete:
         completed = _completed_keys(out_root, args.tag)
         incomplete_jobs = []
