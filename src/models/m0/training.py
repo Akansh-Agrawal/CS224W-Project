@@ -16,7 +16,7 @@ import torch
 
 from src.models.common.graph import WebGraph, build_web_graph
 from src.models.common.training import TrainingConfig, WebRecord, hide_links, pretrain, score_probabilities
-from .model import M0LinkPredictor
+from .model import M0GATLinkPredictor, M0LinkPredictor
 
 PER_WEB_CONFIG = TrainingConfig(steps=1000, eval_every=50, patience=4)
 MIN_VISIBLE_LINKS = 10
@@ -35,7 +35,8 @@ def fit_m0(
     hidden_dim: int = 48,
     num_layers: int = 3,
     validation_fraction: float = 0.1,
-) -> M0LinkPredictor:
+    architecture: str = "mean",
+) -> M0LinkPredictor | M0GATLinkPredictor:
     """Fit M0 on one web's visible links, early-stopped on an inner held-out set."""
     visible = np.asarray(visible_edges, dtype=int).reshape(-1, 2)
     if len(visible) < MIN_VISIBLE_LINKS:
@@ -43,7 +44,12 @@ def fit_m0(
     inner, held_out = hide_links(visible, validation_fraction, np.random.default_rng([seed, 7]))
     web = WebRecord(web_id=0, web_name="", node_features=node_features, edges=inner)
     torch.manual_seed(seed)
-    model = M0LinkPredictor(node_features.shape[1], hidden_dim=hidden_dim, num_layers=num_layers)
+    if architecture == "gat":
+        model = M0GATLinkPredictor(node_features.shape[1], hidden_dim=hidden_dim, num_layers=num_layers)
+    elif architecture == "mean":
+        model = M0LinkPredictor(node_features.shape[1], hidden_dim=hidden_dim, num_layers=num_layers)
+    else:
+        raise ValueError(f"unknown M0 architecture: {architecture}")
     model, _ = pretrain(model, [web], [(web, inner, held_out)], _build_graph, config, seed=seed)
     return model
 

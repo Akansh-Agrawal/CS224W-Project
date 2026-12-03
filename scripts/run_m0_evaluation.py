@@ -27,18 +27,17 @@ from src.evaluation import build_cases, evaluate_case, save_results  # noqa: E40
 from src.models.m0.adapter import make_m0_scorer  # noqa: E402
 
 
-MODEL_NAME = "M0_per_web"
-
-
-def run_case(case, steps: int, hidden_dim: int, num_layers: int):
+def run_case(case, steps: int, hidden_dim: int, num_layers: int, architecture: str):
     torch.set_num_threads(1)
     scorer = make_m0_scorer(
         model_seed=30_000,
         steps=steps,
         hidden_dim=hidden_dim,
         num_layers=num_layers,
+        architecture=architecture,
     )
-    row = evaluate_case(MODEL_NAME, case, scorer)
+    model_name = "M0_GAT_per_web" if architecture == "gat" else "M0_per_web"
+    row = evaluate_case(model_name, case, scorer)
     if case.visible_level != "pool":
         row["setting"] = f"few_{case.visible_level}"
     return row
@@ -55,6 +54,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--steps", type=int, default=1000)
     parser.add_argument("--hidden-dim", type=int, default=48)
     parser.add_argument("--num-layers", type=int, default=3)
+    parser.add_argument("--architecture", choices=("mean", "gat"), default="mean")
     parser.add_argument("--out", type=Path, required=True)
     return parser.parse_args()
 
@@ -70,6 +70,7 @@ def main() -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     requested_ids = None if args.all_webs else args.web_ids
+    model_name = "M0_GAT_per_web" if args.architecture == "gat" else "M0_per_web"
     cases = []
     for level in [None, *args.visible_levels]:
         for seed in args.seeds:
@@ -82,7 +83,7 @@ def main() -> None:
         completed = {
             (row.setting, int(row.web_id), int(row.split_seed))
             for row in previous.itertuples()
-            if row.model == MODEL_NAME
+            if row.model == model_name
         }
 
     def row_setting(case) -> str:
@@ -94,7 +95,8 @@ def main() -> None:
     ]
 
     config = {
-        "model": MODEL_NAME,
+        "model": model_name,
+        "architecture": args.architecture,
         "settings": ["same"] + [f"few_{level}" for level in args.visible_levels],
         "split_source": "data/processed/splits.pkl",
         "visible_graph": "pool (80% of each web's real links)",
@@ -122,6 +124,7 @@ def main() -> None:
                 args.steps,
                 args.hidden_dim,
                 args.num_layers,
+                args.architecture,
             ): case
             for case in pending
         }

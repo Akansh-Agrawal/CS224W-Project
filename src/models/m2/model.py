@@ -30,7 +30,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from src.models.common.graph import WebGraph
-from src.models.common.layers import QueryLinkPredictor
+from src.models.common.layers import DirectedGATLayer, QueryLinkPredictor
 from src.models.common.training import TrainingConfig, masked_link_loss
 from src.models.m0.data import FEATURE_COLUMNS, LOG_MASS_INDEX
 
@@ -39,14 +39,18 @@ HEIGHT_FEATURES = 2  # (tau - 1) / 2 and omnivory
 
 
 class TrophicPositionLayer(nn.Module):
-    def __init__(self, hidden_dim: int = 32, iterations: int = 5, eps0: float = 0.1) -> None:
+    def __init__(self, hidden_dim: int = 32, iterations: int = 5, eps0: float = 0.1, attention: bool = False) -> None:
         super().__init__()
         self.iterations, self.eps0 = iterations, eps0
+        self.attention = attention
         self.input = nn.Linear(TRAIT_DIM, hidden_dim)
-        self.self_linear = nn.ModuleList(nn.Linear(hidden_dim, hidden_dim) for _ in range(2))
-        self.in_linear = nn.ModuleList(nn.Linear(hidden_dim, hidden_dim, bias=False) for _ in range(2))
-        self.out_linear = nn.ModuleList(nn.Linear(hidden_dim, hidden_dim, bias=False) for _ in range(2))
-        self.norms = nn.ModuleList(nn.LayerNorm(hidden_dim) for _ in range(2))
+        if attention:
+            self.gat_layers = nn.ModuleList(DirectedGATLayer(hidden_dim, 0.1, 4) for _ in range(2))
+        else:
+            self.self_linear = nn.ModuleList(nn.Linear(hidden_dim, hidden_dim) for _ in range(2))
+            self.in_linear = nn.ModuleList(nn.Linear(hidden_dim, hidden_dim, bias=False) for _ in range(2))
+            self.out_linear = nn.ModuleList(nn.Linear(hidden_dim, hidden_dim, bias=False) for _ in range(2))
+            self.norms = nn.ModuleList(nn.LayerNorm(hidden_dim) for _ in range(2))
         self.prey_projection = nn.Linear(hidden_dim, hidden_dim, bias=False)
         self.consumer_projection = nn.Linear(hidden_dim, hidden_dim, bias=False)
         self.bias = nn.Parameter(torch.tensor(-3.0))
@@ -57,13 +61,19 @@ class TrophicPositionLayer(nn.Module):
     def base_logits(self, graph: WebGraph, traits: torch.Tensor) -> torch.Tensor:
         """``(n, n)`` logits of the cheap predictor without the height term (rows prey)."""
         states = F.relu(self.input(traits))
-        for layer in range(2):
-            update = (
-                self.self_linear[layer](states)
-                + self.in_linear[layer](graph.in_mean @ states)
-                + self.out_linear[layer](graph.out_mean @ states)
-            )
-            states = self.norms[layer](states + F.relu(update))
+        if self.attention:
+            states = states[None]
+            for layer in self.gat_layers:
+                states = layer(graph, states)
+            states = states[0]
+        else:
+            for layer in range(2):
+                update = (
+                    self.self_linear[layer](states)
+                    + self.in_linear[layer](graph.in_mean @ states)
+                    + self.out_linear[layer](graph.out_mean @ states)
+                )
+                states = self.norms[layer](states + F.relu(update))
         logits = self.prey_projection(states) @ self.consumer_projection(states).T / math.sqrt(states.shape[1])
         mass = traits[:, LOG_MASS_INDEX]
         ratio = mass[:, None] - mass[None, :]

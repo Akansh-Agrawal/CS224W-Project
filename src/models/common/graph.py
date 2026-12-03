@@ -172,6 +172,11 @@ def build_web_graph(
         out_mean=out_mean,
         trophic_level=trophic,
         path_lengths=paths,
+        extra={
+            "edge_index": torch.as_tensor(
+                np.asarray(visible_edges, dtype=np.int64).reshape(-1, 2).T.copy(), dtype=torch.long
+            )
+        },
     ).to(_DEVICE)
 
 

@@ -13,7 +13,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from src.models.common.graph import WebGraph
-from src.models.common.layers import PairDecoder, QueryLinkPredictor, flagged_input
+from src.models.common.layers import DirectedEdgeAttention, PairDecoder, QueryLinkPredictor, flagged_input
 
 
 def _hub_mean(states: torch.Tensor, identifiers: torch.Tensor, num_hubs: int) -> torch.Tensor:
@@ -30,11 +30,15 @@ def _hub_mean(states: torch.Tensor, identifiers: torch.Tensor, num_hubs: int) ->
 class TaxonHubLayer(nn.Module):
     """One R-GCN update with separate food, genus, and family relations."""
 
-    def __init__(self, hidden_dim: int, dropout: float) -> None:
+    def __init__(self, hidden_dim: int, dropout: float, attention: bool = False, heads: int = 4) -> None:
         super().__init__()
+        self.attention = attention
         self.species_self = nn.Linear(hidden_dim, hidden_dim)
         self.prey_to_species = nn.Linear(hidden_dim, hidden_dim, bias=False)
         self.consumer_to_species = nn.Linear(hidden_dim, hidden_dim, bias=False)
+        if attention:
+            self.prey_attention = DirectedEdgeAttention(hidden_dim, heads, dropout)
+            self.consumer_attention = DirectedEdgeAttention(hidden_dim, heads, dropout)
         self.genus_to_species = nn.Linear(hidden_dim, hidden_dim, bias=False)
         self.family_to_species = nn.Linear(hidden_dim, hidden_dim, bias=False)
         self.genus_self = nn.Linear(hidden_dim, hidden_dim)
@@ -57,10 +61,19 @@ class TaxonHubLayer(nn.Module):
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         genus_next = self.genus_norm(F.relu(self.genus_self(genus) + self.species_to_genus(_hub_mean(species, genus_ids, genus.shape[1]))) + genus)
         family_next = self.family_norm(F.relu(self.family_self(family) + self.species_to_family(_hub_mean(species, family_ids, family.shape[1]))) + family)
+        if self.attention:
+            edge_index = graph.extra["edge_index"]
+            prey_messages = self.prey_to_species(self.prey_attention(species, edge_index))
+            consumer_messages = self.consumer_to_species(
+                self.consumer_attention(species, edge_index, reverse=True)
+            )
+        else:
+            prey_messages = self.prey_to_species(graph.in_mean @ species)
+            consumer_messages = self.consumer_to_species(graph.out_mean @ species)
         update = (
             self.species_self(species)
-            + self.prey_to_species(graph.in_mean @ species)
-            + self.consumer_to_species(graph.out_mean @ species)
+            + prey_messages
+            + consumer_messages
             + self.genus_to_species(genus_next[:, genus_ids])
             + self.family_to_species(family_next[:, family_ids])
         )
@@ -72,13 +85,16 @@ class TaxonHubEncoder(nn.Module):
     """Query-conditioned R-GCN encoder whose taxon embeddings are fold-shared."""
 
     def __init__(
-        self, node_feature_dim: int, num_genus: int, num_family: int, hidden_dim: int, num_layers: int, dropout: float
+        self, node_feature_dim: int, num_genus: int, num_family: int, hidden_dim: int, num_layers: int,
+        dropout: float, attention: bool = False, heads: int = 4,
     ) -> None:
         super().__init__()
         self.input = nn.Linear(node_feature_dim + 1, hidden_dim)
         self.genus_embedding = nn.Embedding(num_genus, hidden_dim)
         self.family_embedding = nn.Embedding(num_family, hidden_dim)
-        self.layers = nn.ModuleList(TaxonHubLayer(hidden_dim, dropout) for _ in range(num_layers))
+        self.layers = nn.ModuleList(
+            TaxonHubLayer(hidden_dim, dropout, attention, heads) for _ in range(num_layers)
+        )
 
     def forward(self, graph: WebGraph, consumers: torch.Tensor) -> torch.Tensor:
         try:

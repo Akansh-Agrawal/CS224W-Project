@@ -43,6 +43,78 @@ class DirectedMeanLayer(nn.Module):
         return self.dropout(self.norm(update + hidden))
 
 
+class DirectedEdgeAttention(nn.Module):
+    """Sparse multi-head attention along one direction of a directed food web."""
+
+    def __init__(self, hidden_dim: int, heads: int = 4, dropout: float = 0.1) -> None:
+        super().__init__()
+        if hidden_dim % heads:
+            raise ValueError("hidden_dim must be divisible by GAT heads")
+        self.heads = heads
+        self.head_dim = hidden_dim // heads
+        self.projection = nn.Linear(hidden_dim, hidden_dim, bias=False)
+        self.att_source = nn.Parameter(torch.empty(heads, self.head_dim))
+        self.att_target = nn.Parameter(torch.empty(heads, self.head_dim))
+        self.attention_dropout = nn.Dropout(dropout)
+        nn.init.xavier_uniform_(self.att_source)
+        nn.init.xavier_uniform_(self.att_target)
+
+    def forward(self, hidden: torch.Tensor, edge_index: torch.Tensor, *, reverse: bool = False) -> torch.Tensor:
+        # hidden: (batch, nodes, dim); edge_index: (2, visible_edges), source -> target.
+        source, target = edge_index.to(hidden.device)
+        if reverse:
+            source, target = target, source
+        if source.numel() == 0:
+            return hidden.new_zeros(hidden.shape)
+        projected = self.projection(hidden).reshape(*hidden.shape[:2], self.heads, self.head_dim)
+        source_state = projected[:, source]
+        target_state = projected[:, target]
+        score = F.leaky_relu(
+            (source_state * self.att_source).sum(-1) + (target_state * self.att_target).sum(-1),
+            negative_slope=0.2,
+        )
+
+        # Segment softmax over incoming neighbors for each target and head.
+        batch, num_nodes, _ = hidden.shape
+        index = target[None, :, None].expand(batch, -1, self.heads)
+        maxima = score.new_full((batch, num_nodes, self.heads), -torch.inf)
+        maxima.scatter_reduce_(1, index, score, reduce="amax", include_self=True)
+        weights = torch.exp(score - maxima[:, target])
+        normalizer = score.new_zeros((batch, num_nodes, self.heads))
+        normalizer.scatter_add_(1, index, weights)
+        weights = self.attention_dropout(weights / normalizer[:, target].clamp_min(1e-12))
+
+        messages = source_state * weights[..., None]
+        target_index = target[None, :, None, None].expand(batch, -1, self.heads, self.head_dim)
+        aggregated = hidden.new_zeros((batch, num_nodes, self.heads, self.head_dim))
+        aggregated.scatter_add_(1, target_index, messages)
+        return aggregated.flatten(2)
+
+
+class DirectedGATLayer(nn.Module):
+    """Mean-layer replacement with separate prey and consumer attention heads."""
+
+    def __init__(self, hidden_dim: int, dropout: float = 0.1, heads: int = 4) -> None:
+        super().__init__()
+        self.self_linear = nn.Linear(hidden_dim, hidden_dim)
+        self.prey_attention = DirectedEdgeAttention(hidden_dim, heads, dropout)
+        self.consumer_attention = DirectedEdgeAttention(hidden_dim, heads, dropout)
+        self.norm = nn.LayerNorm(hidden_dim)
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, graph: WebGraph, hidden: torch.Tensor) -> torch.Tensor:
+        try:
+            edge_index = graph.extra["edge_index"]
+        except KeyError as error:
+            raise ValueError("GAT requires visible edge_index in graph.extra") from error
+        update = (
+            self.self_linear(hidden)
+            + self.prey_attention(hidden, edge_index)
+            + self.consumer_attention(hidden, edge_index, reverse=True)
+        )
+        return self.dropout(self.norm(F.relu(update) + hidden))
+
+
 class QueryMessagePassingEncoder(nn.Module):
     """M1 backbone: flagged input layer followed by directed mean message passing."""
 
@@ -50,6 +122,26 @@ class QueryMessagePassingEncoder(nn.Module):
         super().__init__()
         self.input = nn.Linear(node_feature_dim + 1, hidden_dim)
         self.layers = nn.ModuleList(DirectedMeanLayer(hidden_dim, dropout) for _ in range(num_layers))
+
+    def forward(self, graph: WebGraph, consumers: torch.Tensor) -> torch.Tensor:
+        hidden = flagged_input(self.input, graph.node_features, consumers)
+        for layer in self.layers:
+            hidden = layer(graph, hidden)
+        return hidden
+
+
+class QueryGATEncoder(nn.Module):
+    """M1 query-flagged encoder using directed, sparse graph attention."""
+
+    def __init__(
+        self, node_feature_dim: int, hidden_dim: int = 48, num_layers: int = 3,
+        dropout: float = 0.1, heads: int = 4,
+    ) -> None:
+        super().__init__()
+        self.input = nn.Linear(node_feature_dim + 1, hidden_dim)
+        self.layers = nn.ModuleList(
+            DirectedGATLayer(hidden_dim, dropout, heads) for _ in range(num_layers)
+        )
 
     def forward(self, graph: WebGraph, consumers: torch.Tensor) -> torch.Tensor:
         hidden = flagged_input(self.input, graph.node_features, consumers)

@@ -12,7 +12,7 @@ import numpy as np
 import torch
 
 from src.models.common.graph import WebGraph
-from src.models.common.layers import PairDecoder, QueryLinkPredictor, QueryMessagePassingEncoder
+from src.models.common.layers import PairDecoder, QueryGATEncoder, QueryLinkPredictor, QueryMessagePassingEncoder
 
 
 class M0LinkPredictor(QueryLinkPredictor):
@@ -31,6 +31,27 @@ class M0LinkPredictor(QueryLinkPredictor):
             raise ValueError("hidden_dim and num_layers must be positive")
         super().__init__(
             QueryMessagePassingEncoder(node_feature_dim, hidden_dim, num_layers, dropout),
+            PairDecoder(hidden_dim, node_feature_dim),
+        )
+
+
+class M0GATLinkPredictor(QueryLinkPredictor):
+    """M0 with a directed GAT encoder and the same pair decoder."""
+
+    def __init__(
+        self,
+        node_feature_dim: int,
+        hidden_dim: int = 48,
+        num_layers: int = 3,
+        dropout: float = 0.1,
+        heads: int = 4,
+    ) -> None:
+        if node_feature_dim < 1:
+            raise ValueError("node_feature_dim must be positive")
+        if hidden_dim < 1 or num_layers < 1 or heads < 1:
+            raise ValueError("hidden_dim, num_layers, and heads must be positive")
+        super().__init__(
+            QueryGATEncoder(node_feature_dim, hidden_dim, num_layers, dropout, heads),
             PairDecoder(hidden_dim, node_feature_dim),
         )
 

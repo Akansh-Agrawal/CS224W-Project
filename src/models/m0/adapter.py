@@ -17,6 +17,7 @@ def make_m0_scorer(
     steps: int = PER_WEB_CONFIG.steps,
     hidden_dim: int = 48,
     num_layers: int = 3,
+    architecture: str = "mean",
 ) -> Callable[[dict[str, Any]], np.ndarray]:
     """Return a scorer that trains M0 independently for each test web."""
     if model_seed == 0:
@@ -36,6 +37,7 @@ def make_m0_scorer(
             config=config,
             hidden_dim=hidden_dim,
             num_layers=num_layers,
+            architecture=architecture,
         )
         return score_m0(model, features, visible, np.asarray(model_input["candidate_pairs"], dtype=int))
 
