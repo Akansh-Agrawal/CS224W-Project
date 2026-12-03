@@ -151,19 +151,28 @@ Relative AP is reported before and after target-web adaptation.
 |---|---:|---:|---:|---:|
 | Full M1 | 36.00 | 41.64 | 35.66 | 41.66 |
 | M1 without node traits | 39.24 | 41.60 | 38.55 | 41.61 |
+| M1 with mass and missingness only | 37.70 | 41.94 | 37.29 | 40.93 |
+| M1 with functional traits only | 36.87 | 42.12 | 35.40 | 41.52 |
 | M1 without handcrafted pair features | 20.36 | 37.55 | 17.28 | 36.74 |
+| M1 without similarity/two-hop pair features | 17.40 | 32.01 | 17.71 | 38.95 |
+| M1 without degree/reverse-link pair features | 33.06 | 38.46 | 32.08 | 38.83 |
 | M2 with fixed visible-link trophic features | 36.62 | 42.72 | 35.27 | 42.17 |
 | Full M2 | 36.28 | 41.95 | 36.59 | 42.02 |
 
-The eight handcrafted pair features are the dominant source of M1's zero-shot transfer: removing them lowers Relative AP
-by 15.64 points in Setting 2 and 18.38 points in Setting 3. Removing the current node-trait block does not reduce
-performance; zero-shot Relative AP instead rises by 3.24 and 2.89 points, while adapted performance is essentially
-unchanged. Thus, in this dataset the transferable signal is primarily visible food-web topology rather than the present
-trait encoding. Fixed trophic height and omnivory from visible links improve adapted performance over M1 in both settings
-(+1.08 in Setting 2 and +0.51 in Setting 3). The full M2 predicted-link feedback loop provides no consistent additional
-gain over these fixed trophic features.
+The trait ablations show that the present trait encoding does not improve zero-shot transfer. Removing all traits gives
+the highest M1 zero-shot results (39.24 in Setting 2 and 38.55 in Setting 3). Keeping mass and missingness only recovers
+some signal (37.70 and 37.29), whereas functional traits alone are weaker (36.87 and 35.40). Adapted results differ by
+less than one Relative-AP point from full M1, so visible target-web links largely compensate for the trait choice.
 
-The variants are reproducible locally with:
+The handcrafted pair features are the dominant source of M1's zero-shot transfer. Removing all eight lowers Relative AP
+by 15.64 points in Setting 2 and 18.38 points in Setting 3. More specifically, removing diet/resource similarity and the
+two-step feature lowers zero-shot Relative AP by 18.60 and 17.95 points, while removing degree and reverse-link features
+lowers it by only 2.94 and 3.58 points. Thus, transferable local-neighborhood similarity, rather than degree alone, is
+the main structural signal. Fixed trophic height and omnivory from visible links improve adapted performance over M1 in
+both settings (+1.08 in Setting 2 and +0.51 in Setting 3). The full M2 predicted-link feedback loop provides no
+consistent additional gain over these fixed trophic features.
+
+The completed variants and the additional trait/pair-feature ablations are reproducible locally with:
 
 ```bash
 python scripts/run_model_ablation_evaluation.py --variant m1_no_traits --settings study eco --workers 4

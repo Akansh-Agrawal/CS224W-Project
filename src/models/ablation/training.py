@@ -28,10 +28,30 @@ VARIANTS = {
         "description": "M1 with all biological node traits removed; only visible graph structure and query role remain",
         "seed": 151_000,
     },
+    "m1_mass_only": {
+        "name": "M1_mass_only",
+        "description": "M1 retaining only log body mass and its missingness indicator among node traits",
+        "seed": 154_000,
+    },
+    "m1_functional_traits_only": {
+        "name": "M1_functional_traits_only",
+        "description": "M1 retaining metabolic and movement traits but removing body mass and its missingness indicator",
+        "seed": 155_000,
+    },
     "m1_no_pair_features": {
         "name": "M1_no_pair_features",
         "description": "M1 without the eight handcrafted visible-link pair features",
         "seed": 152_000,
+    },
+    "m1_no_similarity_features": {
+        "name": "M1_no_similarity_features",
+        "description": "M1 without diet/resource similarity and two-step pair features",
+        "seed": 156_000,
+    },
+    "m1_no_degree_reverse_features": {
+        "name": "M1_no_degree_reverse_features",
+        "description": "M1 without degree and reverse-link pair features",
+        "seed": 157_000,
     },
     "m2_visible_trophic": {
         "name": "M2_visible_trophic",
@@ -75,17 +95,32 @@ def build_model(variant: str) -> nn.Module:
             QueryMessagePassingEncoder(trophic_dim, hidden, HYPERPARAMETERS["num_layers"], dropout),
             PairDecoder(hidden, trophic_dim),
         )
+    structural_indices = None
+    if variant == "m1_no_similarity_features":
+        structural_indices = (2, 3, 4, 5, 6)  # reverse link and four degree features
+    elif variant == "m1_no_degree_reverse_features":
+        structural_indices = (0, 1, 7)  # diet/resource similarity and the two-step feature
     return QueryLinkPredictor(
         QueryMessagePassingEncoder(node_dim, hidden, HYPERPARAMETERS["num_layers"], dropout),
-        PairDecoder(hidden, node_dim, include_structural_features=variant != "m1_no_pair_features"),
+        PairDecoder(
+            hidden,
+            node_dim,
+            include_structural_features=variant != "m1_no_pair_features",
+            structural_feature_indices=structural_indices,
+        ),
     )
 
 
 def graph_builder(variant: str) -> GraphBuilder:
     def build(web: WebRecord, visible: np.ndarray, training: bool, rng: np.random.Generator | None) -> WebGraph:
         graph = build_web_graph(web.node_features, visible, with_trophic=variant == "m2_visible_trophic")
-        if variant == "m1_no_traits":
-            graph = dataclasses.replace(graph, node_features=torch.zeros_like(graph.node_features))
+        if variant in {"m1_no_traits", "m1_mass_only", "m1_functional_traits_only"}:
+            features = torch.zeros_like(graph.node_features)
+            if variant == "m1_mass_only":
+                features[:, :2] = graph.node_features[:, :2]
+            elif variant == "m1_functional_traits_only":
+                features[:, 2:] = graph.node_features[:, 2:]
+            graph = dataclasses.replace(graph, node_features=features)
         return graph
 
     return build
