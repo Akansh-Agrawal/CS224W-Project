@@ -50,7 +50,15 @@ def variant_name(model_name: str, setting: str, suffix: str) -> str:
 
 
 def load_spec(model_key: str) -> ModelSpec:
+    if model_key.startswith("m1_train_"):  # M1 pretrained at one Setting 4 level, e.g. m1_train_f05
+        return importlib.import_module("src.models.m1.training").level_spec(model_key.removeprefix("m1_train_"))
     return importlib.import_module(f"src.models.{model_key}.training").SPEC
+
+
+def scored_levels(spec: ModelSpec, levels: list[str]) -> list[str | None]:
+    """Levels a job scores: the pool and the requested Setting 4 levels, or only the level a model was pretrained at."""
+    trained_level = getattr(spec.config, "visible_level", None)
+    return [trained_level] if trained_level else [None, *levels]
 
 
 LEVEL_PREFIXES = {"study": "few", "web": "web_few", "eco": "eco_few"}  # Setting 4 rows of each held-out setting
@@ -217,6 +225,13 @@ def _release_completed_lock_for_retry(lock_path: Path) -> None:
     raise RuntimeError(f"cannot retry {lock_path.name}: it is claimed by process {state}")
 
 
+def _unseen_pool(case: Any) -> np.ndarray:
+    """Pool links of a Setting 4 case that are not visible at its level."""
+    visible = set(map(tuple, case.visible.tolist()))
+    unseen = [pair for pair in map(tuple, case.pool.tolist()) if pair not in visible]
+    return np.asarray(unseen, dtype=int).reshape(-1, 2)
+
+
 def _release_device_cache(device: str) -> None:
     """Return cached GPU blocks to the system (MPS allocations count as wired memory)."""
     if device == "mps":
@@ -253,8 +268,9 @@ def run_job(
         if spec.fixed_split and setting == "same":
             # Setting 1 trains on the test webs themselves: their hidden links are the test positives.
             raise ValueError(f"{spec.name} trains on fixed hidden links and cannot run Setting 1 without leakage")
+        trained_level = getattr(spec.config, "visible_level", None)
         train_cases = build_cases(setting, seed=seed, fold=fold, split="train")
-        val_cases = build_cases(setting, seed=seed, fold=fold, split="val")
+        val_cases = build_cases(setting, seed=seed, fold=fold, split="val", visible_level=trained_level)
         # Context can contain learned lookup tables (M6 taxonomy embeddings),
         # so it is derived from training webs only rather than validation data.
         context = spec.make_context(train_cases)
@@ -274,12 +290,20 @@ def run_job(
         else:
             training_webs = [record_from_case(case, fixed_split=spec.fixed_split) for case in train_cases]
             validation = [(record_from_case(case), case.visible, case.hidden) for case in val_cases]
+            pretrain_config = spec.config
+            if trained_level:
+                # Validation webs at the trained level: every link that is not visible is a target.
+                validation = [
+                    (record_from_case(case), case.visible, np.concatenate([_unseen_pool(case), case.hidden]))
+                    for case in val_cases
+                ]
+                pretrain_config = dataclasses.replace(spec.config, hide_fraction=spec.config.pretrain_hide_fraction)
             model, history = pretrain(
                 model,
                 training_webs,
                 validation,
                 build_graph,
-                spec.config,
+                pretrain_config,
                 seed=spec.model_seed + 100 * fold + seed,
             )
             state = {key: value.cpu() for key, value in model.state_dict().items()}
@@ -295,7 +319,7 @@ def run_job(
         completed = _completed_keys(out_path, tag)
         relative_ap: dict[str, list[float]] = {}
         started = time.time()
-        for level in [None, *levels]:
+        for level in scored_levels(spec, levels):
             cases = build_cases(setting, seed=seed, fold=fold, split="test", visible_level=level, web_ids=web_ids)
             row_setting = level_setting(setting, level)
             for case in cases:
