@@ -21,7 +21,15 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from src.models.common.runner import configure_threads, main  # noqa: E402
 
-VARIANTS = ("m1_no_traits", "m1_no_pair_features", "m2_visible_trophic")
+VARIANTS = (
+    "m1_no_traits",
+    "m1_mass_only",
+    "m1_functional_traits_only",
+    "m1_no_pair_features",
+    "m1_no_similarity_features",
+    "m1_no_degree_reverse_features",
+    "m2_visible_trophic",
+)
 
 
 def _parse_variant() -> tuple[str, list[str]]:

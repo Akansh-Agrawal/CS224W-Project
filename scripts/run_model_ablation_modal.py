@@ -24,7 +24,15 @@ import modal
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-VARIANTS = ("m1_no_traits", "m1_no_pair_features", "m2_visible_trophic")
+VARIANTS = (
+    "m1_no_traits",
+    "m1_mass_only",
+    "m1_functional_traits_only",
+    "m1_no_pair_features",
+    "m1_no_similarity_features",
+    "m1_no_degree_reverse_features",
+    "m2_visible_trophic",
+)
 app = modal.App("cs224w-model-ablations")
 results_volume = modal.Volume.from_name("cs224w-ablation-results", create_if_missing=True)
 

@@ -72,11 +72,23 @@ class PairDecoder(nn.Module):
         extra_pair_dim: int = 0,
         *,
         include_structural_features: bool = True,
+        structural_feature_indices: tuple[int, ...] | None = None,
     ) -> None:
         super().__init__()
+        if structural_feature_indices is not None and not include_structural_features:
+            raise ValueError("structural_feature_indices requires include_structural_features=True")
+        if structural_feature_indices is not None and any(
+            index < 0 or index >= NUM_PAIR_FEATURES for index in structural_feature_indices
+        ):
+            raise ValueError("structural_feature_indices contains an invalid feature index")
         self.extra_pair_dim = extra_pair_dim
         self.include_structural_features = include_structural_features
-        structural_dim = NUM_PAIR_FEATURES if include_structural_features else 0
+        self.structural_feature_indices = structural_feature_indices
+        structural_dim = (
+            len(structural_feature_indices)
+            if structural_feature_indices is not None
+            else (NUM_PAIR_FEATURES if include_structural_features else 0)
+        )
         input_dim = hidden_dim + 2 * node_feature_dim + 1 + structural_dim + extra_pair_dim
         self.mlp = nn.Sequential(
             nn.Linear(input_dim, hidden_dim),
@@ -90,7 +102,10 @@ class PairDecoder(nn.Module):
         pairs = pair_inputs(graph.node_features, consumers)
         parts = [states, pairs]
         if self.include_structural_features:
-            parts.append(structural_pair_features(graph.adjacency, consumers))
+            structure = structural_pair_features(graph.adjacency, consumers)
+            if self.structural_feature_indices is not None:
+                structure = structure[..., list(self.structural_feature_indices)]
+            parts.append(structure)
         if self.extra_pair_dim:
             parts.append(graph.extra["pair"][:, consumers].permute(1, 0, 2))
         return self.mlp(torch.cat(parts, dim=-1)).squeeze(-1)
