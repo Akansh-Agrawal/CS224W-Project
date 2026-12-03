@@ -1,0 +1,18 @@
+{
+  "model": "B1_full_RF",
+  "settings": [
+    "few_f05",
+    "few_f20",
+    "few_f50"
+  ],
+  "split_source": "data/processed/splits.pkl",
+  "visible_graph": "the given share of all links (few_*)",
+  "final_positives": "hidden (remaining 20%; evaluator-only)",
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "requested_web_ids": "all",
+  "workers": 6
+}

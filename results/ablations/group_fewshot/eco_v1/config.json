@@ -1,0 +1,25 @@
+{
+  "description": "group few-shot: fold or Setting 1 M1 checkpoint trained on C[:k] vs M1 from scratch, scored on E",
+  "steps": [
+    300,
+    1500
+  ],
+  "learning_rates": {
+    "PTFT": 0.0005,
+    "S1FT": 0.0005,
+    "SC": 0.002
+  },
+  "per_web_adaptation": "M1's (100 steps at lr 5e-4 on the web's pool), model_seed 50_001 + split seed",
+  "sets": "fewshot_sets, rng default_rng([seed, fold, 41]); see fewshot_sets_<tag>.json",
+  "scratch_init_seed": "80000 + 1000 * seed + 10 * fold + k",
+  "train_seed": "90000 + 1000 * seed + 10 * fold + k (PTFT, S1FT and SC alike)",
+  "checkpoints": {
+    "same": "results/checkpoints/m1/v1 (read only)",
+    "web": "results/checkpoints/m1/retrain (read only)",
+    "study": "results/checkpoints/m1/v1 (read only)",
+    "eco": "results/checkpoints/m1/v1 (read only)"
+  },
+  "result_settings": [
+    "eco"
+  ]
+}

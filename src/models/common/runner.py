@@ -50,12 +50,31 @@ def variant_name(model_name: str, setting: str, suffix: str) -> str:
 
 
 def load_spec(model_key: str) -> ModelSpec:
+    if model_key.startswith("m1_train_"):  # M1 pretrained at one Setting 4 level, e.g. m1_train_f05
+        return importlib.import_module("src.models.m1.training").level_spec(model_key.removeprefix("m1_train_"))
     return importlib.import_module(f"src.models.{model_key}.training").SPEC
 
 
+def scored_levels(spec: ModelSpec, levels: list[str]) -> list[str | None]:
+    """Levels a job scores: the pool and the requested Setting 4 levels, or only the level a model was pretrained at."""
+    trained_level = getattr(spec.config, "visible_level", None)
+    return [trained_level] if trained_level else [None, *levels]
+
+
+LEVEL_PREFIXES = {"study": "few", "web": "web_few", "eco": "eco_few"}  # Setting 4 rows of each held-out setting
+
+
+def level_setting(setting: str, level: str | None) -> str:
+    """Row setting of a Setting 4 level: ``few_f05`` (study, as before), ``web_few_f05`` or ``eco_few_f05``."""
+    return setting if level is None else f"{LEVEL_PREFIXES[setting]}_{level}"
+
+
 def result_group(setting: str) -> str:
-    """Output folder stem: few-link rows of every level share one folder."""
-    return "few" if setting.startswith("few_") else setting
+    """Output folder stem: few-link rows of every level share one folder per held-out setting."""
+    for prefix in ("web_few", "eco_few", "few"):
+        if setting.startswith(f"{prefix}_"):
+            return prefix
+    return setting
 
 
 def parse_args(description: str) -> argparse.Namespace:
@@ -68,7 +87,7 @@ def parse_args(description: str) -> argparse.Namespace:
         nargs="*",
         choices=("f00", "f05", "f20", "f50"),
         default=[],
-        help="Setting 4 levels, scored with the Setting 2 (study) checkpoints",
+        help="Setting 4 levels, scored with the checkpoints of each held-out setting (web, study, eco)",
     )
     parser.add_argument("--web-ids", type=int, nargs="+")
     parser.add_argument("--steps", type=int, help="override the pretraining step budget")
@@ -178,7 +197,7 @@ def _missing_result_keys(
     missing: set[tuple] = set()
     variants = [(suffix, adapted) for suffix, adapted in VARIANTS if spec.adapts or not adapted]
     for level in [None, *levels]:
-        row_setting = setting if level is None else f"few_{level}"
+        row_setting = level_setting(setting, level)
         cases = build_cases(setting, seed=seed, fold=fold, split="test", visible_level=level, web_ids=web_ids)
         for case in cases:
             for suffix, _ in variants:
@@ -204,6 +223,13 @@ def _release_completed_lock_for_retry(lock_path: Path) -> None:
         lock_path.unlink()
         return
     raise RuntimeError(f"cannot retry {lock_path.name}: it is claimed by process {state}")
+
+
+def _unseen_pool(case: Any) -> np.ndarray:
+    """Pool links of a Setting 4 case that are not visible at its level."""
+    visible = set(map(tuple, case.visible.tolist()))
+    unseen = [pair for pair in map(tuple, case.pool.tolist()) if pair not in visible]
+    return np.asarray(unseen, dtype=int).reshape(-1, 2)
 
 
 def _release_device_cache(device: str) -> None:
@@ -242,16 +268,21 @@ def run_job(
         if spec.fixed_split and setting == "same":
             # Setting 1 trains on the test webs themselves: their hidden links are the test positives.
             raise ValueError(f"{spec.name} trains on fixed hidden links and cannot run Setting 1 without leakage")
+        trained_level = getattr(spec.config, "visible_level", None)
         train_cases = build_cases(setting, seed=seed, fold=fold, split="train")
-        val_cases = build_cases(setting, seed=seed, fold=fold, split="val")
+        val_cases = build_cases(setting, seed=seed, fold=fold, split="val", visible_level=trained_level)
         # Context can contain learned lookup tables (M6 taxonomy embeddings),
         # so it is derived from training webs only rather than validation data.
         context = spec.make_context(train_cases)
         build_graph = spec.make_graph_builder(context)
 
+        # Seeded initial weights, so a retrained fold is reproducible (offset keeps it apart from the training seed).
+        torch.manual_seed(spec.model_seed + 100 * fold + seed + 7_919)
         model = spec.make_model(context).to(device)
         path = checkpoint_dir / f"{setting}_seed{seed}_fold{fold}.pt"
-        fingerprint = {**_fingerprint(spec), "context": _context_fingerprint(context)}
+        fingerprint = _fingerprint(spec)
+        if context is not None:  # only models with a fold context (M6); keeps the saved M1/M2/M5 fingerprints valid
+            fingerprint["context"] = _context_fingerprint(context)
         saved = torch.load(path, weights_only=False, map_location="cpu") if path.exists() else None
         if saved is not None and saved["fingerprint"] == fingerprint:
             model.load_state_dict(saved["state_dict"])
@@ -259,12 +290,20 @@ def run_job(
         else:
             training_webs = [record_from_case(case, fixed_split=spec.fixed_split) for case in train_cases]
             validation = [(record_from_case(case), case.visible, case.hidden) for case in val_cases]
+            pretrain_config = spec.config
+            if trained_level:
+                # Validation webs at the trained level: every link that is not visible is a target.
+                validation = [
+                    (record_from_case(case), case.visible, np.concatenate([_unseen_pool(case), case.hidden]))
+                    for case in val_cases
+                ]
+                pretrain_config = dataclasses.replace(spec.config, hide_fraction=spec.config.pretrain_hide_fraction)
             model, history = pretrain(
                 model,
                 training_webs,
                 validation,
                 build_graph,
-                spec.config,
+                pretrain_config,
                 seed=spec.model_seed + 100 * fold + seed,
             )
             state = {key: value.cpu() for key, value in model.state_dict().items()}
@@ -280,9 +319,9 @@ def run_job(
         completed = _completed_keys(out_path, tag)
         relative_ap: dict[str, list[float]] = {}
         started = time.time()
-        for level in [None, *levels]:
+        for level in scored_levels(spec, levels):
             cases = build_cases(setting, seed=seed, fold=fold, split="test", visible_level=level, web_ids=web_ids)
-            row_setting = setting if level is None else f"few_{level}"
+            row_setting = level_setting(setting, level)
             for case in cases:
                 for suffix, _ in variants:
                     name = variant_name(spec.name, row_setting, suffix)
@@ -372,7 +411,7 @@ def main(model_key: str, description: str) -> None:
             fold_count = len(splits["folds"][setting][seed])
             for fold in args.folds if args.folds is not None else range(fold_count):
                 if fold < fold_count:
-                    jobs.append((setting, seed, fold, args.visible_levels if setting == "study" else []))
+                    jobs.append((setting, seed, fold, args.visible_levels if setting != "same" else []))
     if args.retry_incomplete:
         completed = _completed_keys(out_root, args.tag)
         incomplete_jobs = []

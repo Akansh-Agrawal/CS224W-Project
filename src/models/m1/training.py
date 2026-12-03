@@ -11,6 +11,7 @@ test webs' pools are part of pretraining, so the rows are ``M1_pretrained`` and
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 import numpy as np
@@ -52,6 +53,34 @@ SPEC = ModelSpec(
     hyperparameters=HYPERPARAMETERS,
     model_seed=50_000,
 )
+
+# Share of a whole web's links visible at each Setting 4 level; a training web's pool is 80% of it.
+LEVEL_SHARES = {"f05": 0.05, "f20": 0.20, "f50": 0.50}
+POOL_SHARE = 0.8
+
+
+@dataclasses.dataclass(frozen=True)
+class LevelConfig(TrainingConfig):
+    """M1's recipe pretrained and validated at one Setting 4 level (adaptation unchanged)."""
+
+    visible_level: str = "f05"
+    pretrain_hide_fraction: float = 1 - LEVEL_SHARES["f05"] / POOL_SHARE
+
+
+def level_spec(level: str) -> ModelSpec:
+    """M1 whose pretraining steps show each training web the share of links a test web has at ``level``.
+
+    Pretraining hides ``1 - share / 0.8`` of a training web's pool per step (94%, 75%,
+    38%), and early stopping scores the validation webs at the same level. Everything
+    else, including the seeds and the adaptation, is M1's.
+    """
+    config = LevelConfig(visible_level=level, pretrain_hide_fraction=1 - LEVEL_SHARES[level] / POOL_SHARE)
+    return dataclasses.replace(
+        SPEC,
+        name=f"M1_train_{level}",
+        description=f"M1 pretrained with {LEVEL_SHARES[level]:.0%} of each training web's links visible ({level}); scored at {level} only",
+        config=config,
+    )
 
 
 def pretrain_m1(
