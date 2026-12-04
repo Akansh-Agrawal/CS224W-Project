@@ -49,11 +49,45 @@ Pair and similarity features have the clearest association with zero-shot perfor
 
 In the main unseen-web runs, visible links are about 80% of each web's links (observed range 78.3–81.8%). That proportion is nearly fixed, so these runs cannot establish how changing visible-link availability affects the zero-shot/adapted gap. A small pilot includes lower visible-link fractions, but it is too limited for a conclusion.
 
-The current zero-shot-versus-adapted comparison measures the effect of using target-web visible links for adaptation; it does not isolate the benefit of pretraining from S1. A controlled, matched comparison of S1-pretrained fine-tuning against training from scratch on the same target-graph batches remains open. The saved M0 query-GNN transfer output is partial (one study and five ecosystems), so it cannot answer that question yet. B2 SEAL is weak in the saved S1 run (relative AP 6.70).
+### How much target-graph visibility helps
+
+The new Setting 4 runs vary the fraction of a held-out web's links made visible at test time. Relative AP rises sharply with visibility for both M1 and M2; target adaptation adds further gains once links are available.
+
+| Visible test-web links | M1 zero shot / adapted | M2 zero shot / adapted |
+|---|---:|---:|
+| 0% | 4.17 / 4.17 | 3.96 / 3.96 |
+| 5% | 4.21 / 8.34 | 4.36 / 8.75 |
+| 20% | 7.20 / 18.29 | 7.54 / 18.71 |
+| 50% | 27.38 / 34.16 | 27.52 / 34.37 |
+
+These are relative AP averaged over 23 studies and 3 seeds. At 0% the zero-shot and adapted scores match because no target links are available for adaptation. The results support visible target-graph information as a major driver of the zero-shot/adapted gap.
+
+At the standard 80% visibility level, the Setting 4 retrains score M1 at 38.75 / 42.80 and M2 at 38.97 / 43.26 (zero shot / adapted), close to the original benchmark results above.
+
+### Does S1 pretraining help with a small batch of target graphs?
+
+The group few-shot experiment starts from the S1 M1 checkpoint and fine-tunes it on *k* target training graphs, then compares it with M1 trained from scratch on those same *k* graphs. The table reports mean raw AP over matched groups; “zero shot” is before per-web adaptation and “adapted” adds the usual 100 per-web fine-tuning steps. Both arms use 300 group-training steps and 3 seeds.
+
+| Transfer setting | k target graphs | S1 pretraining: zero shot / adapted | Scratch: zero shot / adapted |
+|---|---:|---:|---:|
+| Web | 1 | 0.745 / 0.787 | 0.451 / 0.715 |
+| Web | 8 | 0.770 / 0.791 | 0.687 / 0.749 |
+| Study | 1 | 0.795 / 0.839 | 0.666 / 0.795 |
+| Study | 8 | 0.832 / 0.847 | 0.769 / 0.812 |
+| Eco | 1 | 0.699 / 0.754 | 0.552 / 0.704 |
+| Eco | 8 | 0.742 / 0.766 | 0.693 / 0.734 |
+
+S1 pretraining is ahead of scratch in every matched mean shown, with the largest zero-shot benefit at k=1. The direction persists after per-web adaptation, although the gap narrows. These results provide evidence that S1 pretraining helps when only a few target graphs are available; the study comparison has just 3 groups, so its estimate is less stable than web (8 groups) or eco (5 groups).
+
+## Interpretation and checks
+
+The controlled evidence points to two mechanisms: more visible links on a target web improve prediction, and source-graph pretraining improves transfer when target training data is scarce. Feature ablations further show that pair and similarity features matter for zero-shot performance. M6 remains a useful performance reference, but its bundled architecture changes do not isolate a single cause.
+
+The 12 group-few-shot reproduction checks match their reference results exactly (all rows matched; maximum AP and AUC differences are zero). The Setting 4 M0 per-web run records 507 skipped web-seed cases because those graphs had fewer than 10 visible links, the model's minimum training requirement. B2 SEAL remains weak in the saved S1 run (relative AP 6.70). The M0 query-GNN transfer output is partial (one study and five ecosystems) and is not used for a complete benchmark claim.
 
 ## Complete tables
 
 
-[compiled_results.csv](compiled_results.csv) is the compact index with **88 overall model/setting summaries**. [compiled_aggregate_results.csv](compiled_aggregate_results.csv) contains the **22,681 per-web and per-study summaries**. [compiled_run_results.csv](compiled_run_results.csv) contains the **58,521 individual evaluation rows**, including the exploratory folders that only have run-level outputs. These files separate result grains instead of repeating them in one oversized table. They cover 51 source folders and retain source file, experiment, and scope labels. `partial`, `pilot`, and `smoke` rows are explicitly marked; `unclassified` means the source did not declare a scope.
+[compiled_results.csv](compiled_results.csv) is the compact index with **329 overall model/setting summaries**. [compiled_aggregate_results.csv](compiled_aggregate_results.csv) contains **92,773 per-web and per-study summaries**. [compiled_run_results.csv](compiled_run_results.csv) contains **236,733 individual evaluation rows**. The custom [group few-shot table](compiled_group_fewshot.csv) has 832 group/arm rows; [reproduction checks](compiled_reproduction_checks.csv) and [failure records](compiled_failures.csv) retain the 12 exact-match checks and 507 minimum-link skips. These files separate result grains and preserve source paths. Partial, pilot, and smoke runs are labeled; `unclassified` means the source did not declare a scope.
 
 For readability, compiled AP/AUC metrics are rounded to four decimals and relative AP to two; counts and IDs are integers. Original experiment CSVs retain their full precision.

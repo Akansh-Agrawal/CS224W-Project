@@ -19,6 +19,12 @@ INTEGER_COLUMNS = (
     "n_runs",
     "n_webs",
     "n_studies",
+    "k",
+    "train_steps",
+    "n_seeds",
+    "eval_set_size",
+    "rows",
+    "matched",
 )
 DECIMAL_COLUMNS = {
     "ap": 4,
@@ -29,6 +35,12 @@ DECIMAL_COLUMNS = {
     "base_ap_std": 4,
     "relative_ap_std": 2,
     "roc_auc_std": 4,
+    "web_ap": 4,
+    "study_ap": 4,
+    "web_ap_vs_pt": 4,
+    "study_ap_vs_pt": 4,
+    "max_abs_ap_diff": 4,
+    "max_abs_auc_diff": 4,
 }
 
 
@@ -56,6 +68,8 @@ def classify_scope(experiment: str, table_name: str) -> str:
         return "smoke"
     if normalized == "m0/transfer_v1":
         return "partial"
+    if normalized.startswith("setting4/m0"):
+        return "partial"
     if normalized.startswith("gat_ablation/m0"):
         return "partial"
     if normalized.startswith("gat_ablation/") and "/same_v1" in normalized:
@@ -82,6 +96,37 @@ def gather_sources(results_dir: Path) -> list[Path]:
         if path.parent not in consolidated_dirs
     ]
     return sorted(consolidated + standalone + extra)
+
+
+def compile_auxiliary(
+    results_dir: Path,
+    pattern: str,
+    output_path: Path,
+    result_level: str,
+) -> int:
+    """Compile a same-schema side table while retaining source provenance."""
+    sources = sorted(results_dir.rglob(pattern))
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.unlink(missing_ok=True)
+    total_rows = 0
+    for index, path in enumerate(sources):
+        frame = pd.read_csv(path, low_memory=False)
+        experiment = path.parent.relative_to(results_dir).as_posix()
+        frame.insert(0, "source_experiment", experiment)
+        frame.insert(1, "run_scope", classify_scope(experiment, path.name))
+        frame.insert(2, "source_file", path.relative_to(results_dir.parent).as_posix())
+        frame.insert(3, "source_table", path.name)
+        if "result_level" not in frame.columns:
+            frame.insert(4, "result_level", result_level)
+        frame = format_for_csv(frame)
+        frame.to_csv(
+            output_path,
+            index=False,
+            mode="a" if index else "w",
+            header=not index,
+        )
+        total_rows += len(frame)
+    return total_rows
 
 
 def compile_results(
@@ -234,6 +279,21 @@ def main() -> None:
         default=Path("results/compiled_aggregate_results.csv"),
         help="per-web and per-study summary rows",
     )
+    parser.add_argument(
+        "--group-fewshot-out",
+        type=Path,
+        default=Path("results/compiled_group_fewshot.csv"),
+    )
+    parser.add_argument(
+        "--reproduction-out",
+        type=Path,
+        default=Path("results/compiled_reproduction_checks.csv"),
+    )
+    parser.add_argument(
+        "--failure-out",
+        type=Path,
+        default=Path("results/compiled_failures.csv"),
+    )
     args = parser.parse_args()
 
     summary_rows, detail_rows, aggregate_rows, source_count = compile_results(
@@ -244,6 +304,22 @@ def main() -> None:
         f"{aggregate_rows:,} web/study rows to {args.aggregate_out}; "
         f"{detail_rows:,} run-level rows to {args.detail_out}; "
         f"read {source_count} source tables"
+    )
+    group_rows = compile_auxiliary(
+        args.results_dir, "summary_v1.csv", args.group_fewshot_out, "group_fewshot_summary"
+    )
+    reproduction_rows = compile_auxiliary(
+        args.results_dir,
+        "reproduction_check_v1.csv",
+        args.reproduction_out,
+        "reproduction_check",
+    )
+    failure_rows = compile_auxiliary(
+        args.results_dir, "failures.csv", args.failure_out, "failure"
+    )
+    print(
+        f"Wrote {group_rows:,} group few-shot rows, {reproduction_rows:,} "
+        f"reproduction checks, and {failure_rows:,} failure records"
     )
 
 
