@@ -7,8 +7,8 @@
 | Model | S1 | S1.5 / web | S2 / study | S3 / eco |
 |---|---:|---:|---:|---:|
 | B1 full random forest, per web | 39.97 | — | — | — |
-| B1 pooled topology random forest | — | 41.38 | 40.64 | 40.10 |
 | B1 vanilla shared-trait random forest | — | 36.70 | 34.88 | 34.67 |
+| B1 pooled topology random forest | — | 41.38 | 40.64 | 40.10 |
 | M0 per-web GNN | 41.21 | — | — | — |
 | M1 zero shot / adapted | 39.88 / 43.35 | 38.84 / 42.97 | 36.00 / 41.64 | 35.66 / 41.66 |
 | M2 zero shot / adapted | 40.44 / 43.54 | 39.40 / 43.12 | 36.28 / 41.95 | 36.59 / 42.02 |
@@ -19,7 +19,7 @@ The B1 S1 score is not used as the transfer baseline: the two pooled B1 variants
 
 Across transfer settings, adaptation raises M1, M2, and M6 scores. M2 adapted is strongest among these GNNs across S1.5–S3. M6 is a useful benchmark, but its taxon hubs and relational architecture change several factors together; the more interpretable mechanism comparisons are the controlled M1/M2 feature ablations below.
 
-## GAT ablation: web setting
+## GAT ablation (M3/4): web setting
 
 GAT runs cover all 8 web folds but only **seed 0**. Scores use the same study-level aggregation as the main table; compare with the seed-0 baseline for a like-seed reference.
 
@@ -49,9 +49,9 @@ Pair and similarity features have the clearest association with zero-shot perfor
 
 In the main unseen-web runs, visible links are about 80% of each web's links (observed range 78.3–81.8%). That proportion is nearly fixed, so these runs cannot establish how changing visible-link availability affects the zero-shot/adapted gap. A small pilot includes lower visible-link fractions, but it is too limited for a conclusion.
 
-### How much target-graph visibility helps
+### How much target-graph visibility helps (S1.5 / web transfer)
 
-The new Setting 4 runs vary the fraction of a held-out web's links made visible at test time. Relative AP rises sharply with visibility for both M1 and M2; target adaptation adds further gains once links are available.
+These Setting 4 results are for **S1.5 (held-out webs)**, evaluated across 23 studies and 3 seeds; they are not S2/study or S3/eco results. The runs vary the fraction of each held-out web's links made visible at test time. Relative AP rises sharply with visibility for both M1 and M2; target adaptation adds further gains once links are available.
 
 | Visible test-web links | M1 zero shot / adapted | M2 zero shot / adapted |
 |---|---:|---:|
