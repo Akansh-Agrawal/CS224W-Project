@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 import torch
 from scipy.sparse.csgraph import connected_components
+from torch_geometric.data import Data
 
 from src.models.m0.data import LOG_MASS_INDEX
 
@@ -37,37 +38,92 @@ def get_device() -> torch.device:
     return _DEVICE
 
 
-@dataclass
+@dataclass(init=False)
 class WebGraph:
-    """Model inputs for one web with a fixed visible link set."""
+    """Compatibility wrapper around a PyG graph for one visible web.
+
+    PyG ``Data`` is the canonical store for node, edge, and graph-derived
+    tensors. Legacy fields reference that store, preserving the model-facing
+    API without changing existing message-passing calculations.
+    """
 
     node_features: torch.Tensor
     adjacency: torch.Tensor
     in_mean: torch.Tensor
     out_mean: torch.Tensor
-    trophic_level: torch.Tensor | None = None
-    path_lengths: tuple[torch.Tensor, torch.Tensor] | None = None
-    extra: dict[str, Any] = field(default_factory=dict)
+    trophic_level: torch.Tensor | None
+    path_lengths: tuple[torch.Tensor, torch.Tensor] | None
+    extra: dict[str, Any]
+    pyg_data: Data = field(init=False, repr=False, compare=False)
+
+    def __init__(
+        self,
+        node_features: torch.Tensor,
+        adjacency: torch.Tensor,
+        in_mean: torch.Tensor,
+        out_mean: torch.Tensor,
+        trophic_level: torch.Tensor | None = None,
+        path_lengths: tuple[torch.Tensor, torch.Tensor] | None = None,
+        extra: dict[str, Any] | None = None,
+        *,
+        pyg_data: Data | None = None,
+    ) -> None:
+        extra = dict(extra or {})
+        edge_index = extra.get("edge_index")
+        if pyg_data is None:
+            if edge_index is None:
+                edge_index = (adjacency > 0).nonzero(as_tuple=False).T.contiguous()
+            edge_index = torch.as_tensor(edge_index, dtype=torch.long, device=node_features.device)
+            extra["edge_index"] = edge_index
+            pyg_data = Data(
+                x=node_features,
+                edge_index=edge_index,
+                adjacency=adjacency,
+                in_mean=in_mean,
+                out_mean=out_mean,
+                trophic_level=trophic_level,
+                path_lengths=path_lengths,
+                extra=extra,
+            )
+        self._bind_data(pyg_data)
+        if not self.pyg_data.validate(raise_on_error=False):
+            raise ValueError("invalid PyG graph: edge_index must reference existing nodes")
+
+    def _bind_data(self, data: Data) -> None:
+        """Bind legacy fields as references to the canonical PyG attributes."""
+        self.pyg_data = data
+        self.node_features = data.x
+        self.adjacency = data.adjacency
+        self.in_mean = data.in_mean
+        self.out_mean = data.out_mean
+        self.trophic_level = getattr(data, "trophic_level", None)
+        self.path_lengths = getattr(data, "path_lengths", None)
+        self.extra = data.extra
+        # Keep the legacy lookup pointing at the canonical PyG edge tensor.
+        self.extra["edge_index"] = data.edge_index
+
+    @classmethod
+    def from_pyg_data(cls, data: Data) -> "WebGraph":
+        """Wrap a previously constructed PyG graph without copying its tensors."""
+        instance = cls.__new__(cls)
+        instance._bind_data(data)
+        return instance
+
+    @property
+    def edge_index(self) -> torch.Tensor:
+        return self.pyg_data.edge_index
 
     @property
     def num_nodes(self) -> int:
-        return int(self.adjacency.shape[0])
+        return int(self.pyg_data.num_nodes)
 
     @property
     def device(self) -> torch.device:
-        return self.adjacency.device
+        return self.node_features.device
 
     def to(self, device: torch.device) -> "WebGraph":
-        def move(value: Any) -> Any:
-            if isinstance(value, torch.Tensor):
-                return value.to(device)
-            if isinstance(value, (tuple, list)):
-                return type(value)(move(item) for item in value)
-            if isinstance(value, dict):
-                return {key: move(item) for key, item in value.items()}
-            return value
-
-        return WebGraph(**{name: move(getattr(self, name)) for name in self.__dataclass_fields__})
+        # Clone first because PyG's Data.to() moves its attributes in place.
+        return self.from_pyg_data(self.pyg_data.clone().to(device))
 
 
 def standardize_features(node_features: np.ndarray) -> np.ndarray:

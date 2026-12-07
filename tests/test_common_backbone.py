@@ -6,9 +6,10 @@ import unittest
 
 import numpy as np
 import torch
+from torch_geometric.data import Data
 
 from src.models.common.graph import build_web_graph, shortest_paths, structural_pair_features, trophic_levels
-from src.models.common.layers import build_m1_reference
+from src.models.common.layers import DirectedGATLayer, build_m1_reference
 from src.models.common.training import TrainingConfig, WebRecord, adapt, hide_links, masked_link_loss, pretrain, score_probabilities
 from src.models.m0.data import FEATURE_COLUMNS
 
@@ -27,6 +28,35 @@ def toy_builder(web, visible, training, rng):
 
 
 class GraphFeatureTests(unittest.TestCase):
+    def test_web_graph_uses_pyg_data_without_changing_graph_tensors(self) -> None:
+        web = toy_web()
+        graph = build_web_graph(web.node_features, web.edges, with_trophic=True, with_paths=True)
+
+        self.assertIsInstance(graph.pyg_data, Data)
+        self.assertIs(graph.node_features, graph.pyg_data.x)
+        self.assertIs(graph.adjacency, graph.pyg_data.adjacency)
+        self.assertIs(graph.in_mean, graph.pyg_data.in_mean)
+        self.assertIs(graph.out_mean, graph.pyg_data.out_mean)
+        torch.testing.assert_close(graph.edge_index, torch.as_tensor(web.edges.T.copy(), dtype=torch.long))
+        torch.testing.assert_close(graph.adjacency[0, 1], torch.tensor(1.0))
+
+        moved = graph.to(torch.device("cpu"))
+        self.assertIsNot(moved.pyg_data, graph.pyg_data)
+        torch.testing.assert_close(moved.pyg_data.x, graph.pyg_data.x)
+        torch.testing.assert_close(moved.pyg_data.edge_index, graph.pyg_data.edge_index)
+
+    def test_directed_gat_consumes_pyg_edge_index(self) -> None:
+        web = toy_web()
+        graph = build_web_graph(web.node_features, web.edges)
+        hidden = torch.randn(2, graph.num_nodes, 8, requires_grad=True)
+        layer = DirectedGATLayer(hidden_dim=8, dropout=0.0, heads=2)
+
+        output = layer(graph, hidden)
+        self.assertEqual(output.shape, hidden.shape)
+        self.assertTrue(torch.isfinite(output).all())
+        output.square().sum().backward()
+        self.assertIsNotNone(hidden.grad)
+
     def test_trophic_levels_of_a_chain(self) -> None:
         adjacency = np.zeros((3, 3))
         adjacency[0, 1] = adjacency[1, 2] = 1

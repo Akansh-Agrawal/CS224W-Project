@@ -46,6 +46,11 @@ and hidden links. Setting 1.5 folds are built by `web_folds` in `notebooks/data_
 
 # Graph models
 
+Each web is stored as a PyG `Data` graph (`x`, visible `edge_index`, and graph-derived tensors). The `WebGraph` wrapper
+keeps the existing model API, so current experiments continue using the same dense directed-mean operators and training
+protocol. Attention layers read their visible edges from PyG's `edge_index`. This makes PyG the shared graph data and
+validation layer without silently changing the reported model calculations; existing result files were not regenerated.
+
 `src/models/common/` holds the shared batched backbone (one forward pass flags a batch of consumers and scores every
 resource for each), the masked-link training recipe, and the fold-safe runner.
 

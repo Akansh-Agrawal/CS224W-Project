@@ -103,10 +103,7 @@ class DirectedGATLayer(nn.Module):
         self.dropout = nn.Dropout(dropout)
 
     def forward(self, graph: WebGraph, hidden: torch.Tensor) -> torch.Tensor:
-        try:
-            edge_index = graph.extra["edge_index"]
-        except KeyError as error:
-            raise ValueError("GAT requires visible edge_index in graph.extra") from error
+        edge_index = graph.edge_index
         update = (
             self.self_linear(hidden)
             + self.prey_attention(hidden, edge_index)

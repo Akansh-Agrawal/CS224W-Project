@@ -62,7 +62,7 @@ class TaxonHubLayer(nn.Module):
         genus_next = self.genus_norm(F.relu(self.genus_self(genus) + self.species_to_genus(_hub_mean(species, genus_ids, genus.shape[1]))) + genus)
         family_next = self.family_norm(F.relu(self.family_self(family) + self.species_to_family(_hub_mean(species, family_ids, family.shape[1]))) + family)
         if self.attention:
-            edge_index = graph.extra["edge_index"]
+            edge_index = graph.edge_index
             prey_messages = self.prey_to_species(self.prey_attention(species, edge_index))
             consumer_messages = self.consumer_to_species(
                 self.consumer_attention(species, edge_index, reverse=True)
