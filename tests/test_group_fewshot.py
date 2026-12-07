@@ -27,6 +27,7 @@ from src.models.m0.data import FEATURE_COLUMNS
 # Studies of 8, 7, 5 and 1 webs, as in the terrestrial aboveground fold.
 STUDIES = {**dict.fromkeys(range(8), "A"), **dict.fromkeys(range(10, 17), "B"), **dict.fromkeys(range(20, 25), "C")}
 STUDIES[30] = "D"
+ECO_FOLD3_CHECKPOINT = gfs.REPO_ROOT / "results/checkpoints/m1/v1/eco_seed0_fold3.pt"
 
 
 def synthetic_web(web_id: int, num_nodes: int, rng: np.random.Generator) -> WebRecord:
@@ -96,6 +97,10 @@ class TrainingTests(unittest.TestCase):
 
 
 class RealFoldTests(unittest.TestCase):
+    @unittest.skipUnless(
+        ECO_FOLD3_CHECKPOINT.exists(),
+        "requires the optional precomputed M1 eco fold-3 checkpoint",
+    )
     def test_checkpoint_rows_reproduce_m1_and_resume(self) -> None:
         job = gfs.Job("eco_fold3", 0, "PT", 0)
         with tempfile.TemporaryDirectory() as folder:
