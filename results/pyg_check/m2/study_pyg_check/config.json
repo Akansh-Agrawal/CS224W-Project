@@ -1,0 +1,50 @@
+{
+  "model": "M2",
+  "description": "M1 with a trophic position layer: heights learned inside the network from visible and predicted links",
+  "models": [
+    "M2_adapted",
+    "M2_zero_shot"
+  ],
+  "split_source": "data/processed/splits.pkl",
+  "pretraining": "fold training webs only (their 80% pool); early stopping on the fold's validation studies",
+  "adaptation": "a copy fine-tuned on the test web's visible links only; skipped below min_adapt_links",
+  "settings_requested": [
+    "study"
+  ],
+  "visible_levels_requested": [],
+  "seeds": [
+    0
+  ],
+  "folds": [
+    0
+  ],
+  "requested_web_ids": "all",
+  "training": {
+    "steps": 3000,
+    "batch_consumers": 32,
+    "learning_rate": 0.002,
+    "weight_decay": 0.0001,
+    "warmup_steps": 0,
+    "pos_weight": 3.0,
+    "eval_every": 150,
+    "patience": 6,
+    "adapt_steps": 100,
+    "adapt_learning_rate": 0.0005,
+    "adapt_batch_consumers": 32,
+    "hide_fraction": 0.2,
+    "min_adapt_links": 5,
+    "score_chunk": 64
+  },
+  "hyperparameters": {
+    "hidden_dim": 48,
+    "num_layers": 3,
+    "dropout": 0.1,
+    "trophic_hidden_dim": 32,
+    "trophic_iterations": 5,
+    "auxiliary_weight": 0.3
+  },
+  "checkpoints": "results/checkpoints/m2/pyg_check",
+  "result_settings": [
+    "study"
+  ]
+}

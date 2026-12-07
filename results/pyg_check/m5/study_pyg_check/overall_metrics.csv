@@ -1,0 +1,2 @@
+model,setting,ap,base_ap,relative_ap,roc_auc,ap_std,base_ap_std,relative_ap_std,roc_auc_std,n_studies
+M5_zero_shot,study,0.7238051634971238,0.03634844648736899,21.21091552083064,0.9425606292482095,0.0,0.0,0.0,0.0,1
