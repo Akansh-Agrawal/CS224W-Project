@@ -13,7 +13,13 @@ from torch import nn
 from torch.nn import functional as F
 
 from src.models.common.graph import WebGraph
-from src.models.common.layers import DirectedEdgeAttention, PairDecoder, QueryLinkPredictor, flagged_input
+from src.models.common.layers import (
+    DirectedEdgeAttention,
+    DirectedMeanMessages,
+    PairDecoder,
+    QueryLinkPredictor,
+    flagged_input,
+)
 
 
 def _hub_mean(states: torch.Tensor, identifiers: torch.Tensor, num_hubs: int) -> torch.Tensor:
@@ -34,11 +40,11 @@ class TaxonHubLayer(nn.Module):
         super().__init__()
         self.attention = attention
         self.species_self = nn.Linear(hidden_dim, hidden_dim)
-        self.prey_to_species = nn.Linear(hidden_dim, hidden_dim, bias=False)
-        self.consumer_to_species = nn.Linear(hidden_dim, hidden_dim, bias=False)
         if attention:
             self.prey_attention = DirectedEdgeAttention(hidden_dim, heads, dropout)
             self.consumer_attention = DirectedEdgeAttention(hidden_dim, heads, dropout)
+        else:
+            self.food_messages = DirectedMeanMessages(hidden_dim)
         self.genus_to_species = nn.Linear(hidden_dim, hidden_dim, bias=False)
         self.family_to_species = nn.Linear(hidden_dim, hidden_dim, bias=False)
         self.genus_self = nn.Linear(hidden_dim, hidden_dim)
@@ -63,13 +69,10 @@ class TaxonHubLayer(nn.Module):
         family_next = self.family_norm(F.relu(self.family_self(family) + self.species_to_family(_hub_mean(species, family_ids, family.shape[1]))) + family)
         if self.attention:
             edge_index = graph.extra["edge_index"]
-            prey_messages = self.prey_to_species(self.prey_attention(species, edge_index))
-            consumer_messages = self.consumer_to_species(
-                self.consumer_attention(species, edge_index, reverse=True)
-            )
+            prey_messages = self.prey_attention(species, edge_index)
+            consumer_messages = self.consumer_attention(species, edge_index, reverse=True)
         else:
-            prey_messages = self.prey_to_species(graph.in_mean @ species)
-            consumer_messages = self.consumer_to_species(graph.out_mean @ species)
+            prey_messages, consumer_messages = self.food_messages(graph, species)
         update = (
             self.species_self(species)
             + prey_messages

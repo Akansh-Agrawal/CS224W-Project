@@ -15,6 +15,13 @@ from torch.nn import functional as F
 from .graph import NUM_PAIR_FEATURES, WebGraph, pair_inputs, structural_pair_features
 
 
+def _batched_edge_index(edge_index: torch.Tensor, batch_size: int, num_nodes: int, device: torch.device) -> torch.Tensor:
+    """Repeat an edge list as ``batch_size`` disconnected graph components."""
+    edge_index = edge_index.to(device=device, dtype=torch.long)
+    offsets = torch.arange(batch_size, device=device) * num_nodes
+    return (edge_index.unsqueeze(0) + offsets[:, None, None]).permute(1, 0, 2).reshape(2, -1)
+
+
 def flagged_input(linear: nn.Linear, node_features: torch.Tensor, consumers: torch.Tensor) -> torch.Tensor:
     """``h^(0)_{v|u} = relu(W [x_v, 1{v = u}])`` for every consumer in the batch."""
     batch, num_nodes = len(consumers), node_features.shape[0]
@@ -24,71 +31,117 @@ def flagged_input(linear: nn.Linear, node_features: torch.Tensor, consumers: tor
     return F.relu(linear(torch.cat([expanded, flag], dim=-1)))
 
 
+class DirectedMeanMessages(nn.Module):
+    """PyG GraphSAGE mean messages for prey-to-consumer and reverse relations.
+
+    ``SAGEConv(..., root_weight=False)`` performs only the transformed
+    neighbor mean.  The enclosing layer owns self messages and residuals, so
+    directed relation weights remain separate and self features are counted
+    exactly once.
+    """
+
+    def __init__(self, hidden_dim: int) -> None:
+        super().__init__()
+        try:
+            from torch_geometric.nn import SAGEConv
+        except ImportError as error:
+            raise ImportError(
+                "Graph models require PyTorch Geometric. Install project dependencies with "
+                "`pip install -r requirements.txt`."
+            ) from error
+        convolution_args = dict(
+            aggr="mean",
+            normalize=False,
+            root_weight=False,
+            bias=False,
+        )
+        self.prey_to_consumer = SAGEConv(hidden_dim, hidden_dim, **convolution_args)
+        self.consumer_to_prey = SAGEConv(hidden_dim, hidden_dim, **convolution_args)
+
+    def forward(self, graph: WebGraph, hidden: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return directed prey and consumer messages for batched node states."""
+        try:
+            edge_index = graph.extra["edge_index"]
+        except KeyError as error:
+            raise ValueError("message passing requires visible edge_index in graph.extra") from error
+        batch_size, num_nodes, hidden_dim = hidden.shape
+        if edge_index.numel() == 0:
+            empty = hidden.new_zeros(hidden.shape)
+            return empty, empty
+        batched_edges = _batched_edge_index(edge_index, batch_size, num_nodes, hidden.device)
+        flattened_states = hidden.reshape(batch_size * num_nodes, hidden_dim)
+        prey_messages = self.prey_to_consumer(flattened_states, batched_edges)
+        consumer_messages = self.consumer_to_prey(flattened_states, batched_edges.flip(0))
+        return (
+            prey_messages.reshape(batch_size, num_nodes, hidden_dim),
+            consumer_messages.reshape(batch_size, num_nodes, hidden_dim),
+        )
+
+
 class DirectedMeanLayer(nn.Module):
-    """Eq. 1: ``h <- LayerNorm(relu(W0 h + W_in mean_prey h + W_out mean_consumers h) + h)``."""
+    """Eq. 1 with PyG mean aggregation over separate directed relations."""
 
     def __init__(self, hidden_dim: int, dropout: float = 0.1) -> None:
         super().__init__()
         self.self_linear = nn.Linear(hidden_dim, hidden_dim)
-        self.in_linear = nn.Linear(hidden_dim, hidden_dim, bias=False)
-        self.out_linear = nn.Linear(hidden_dim, hidden_dim, bias=False)
+        self.messages = DirectedMeanMessages(hidden_dim)
         self.norm = nn.LayerNorm(hidden_dim)
         self.dropout = nn.Dropout(dropout)
 
-    def messages(self, graph: WebGraph, hidden: torch.Tensor) -> torch.Tensor:
-        return self.in_linear(graph.in_mean @ hidden) + self.out_linear(graph.out_mean @ hidden)
-
     def forward(self, graph: WebGraph, hidden: torch.Tensor) -> torch.Tensor:
-        update = F.relu(self.self_linear(hidden) + self.messages(graph, hidden))
+        prey_messages, consumer_messages = self.messages(graph, hidden)
+        update = F.relu(self.self_linear(hidden) + prey_messages + consumer_messages)
         return self.dropout(self.norm(update + hidden))
 
 
 class DirectedEdgeAttention(nn.Module):
-    """Sparse multi-head attention along one direction of a directed food web."""
+    """PyG ``GATConv`` applied independently to every query-conditioned graph.
+
+    Query-conditioned encoders keep one node-state matrix per consumer, with
+    shape ``(batch_size, num_nodes, hidden_dim)``.  PyG convolutions operate on
+    a single ``(num_nodes, hidden_dim)`` matrix, so this layer flattens the
+    batch into disconnected graph components and offsets ``edge_index`` for
+    each component.  Consequently no messages can cross between consumers.
+
+    Self messages are handled explicitly by :class:`DirectedGATLayer`; PyG
+    self-loops are disabled here to avoid counting them twice.
+    """
 
     def __init__(self, hidden_dim: int, heads: int = 4, dropout: float = 0.1) -> None:
         super().__init__()
-        if hidden_dim % heads:
-            raise ValueError("hidden_dim must be divisible by GAT heads")
-        self.heads = heads
-        self.head_dim = hidden_dim // heads
-        self.projection = nn.Linear(hidden_dim, hidden_dim, bias=False)
-        self.att_source = nn.Parameter(torch.empty(heads, self.head_dim))
-        self.att_target = nn.Parameter(torch.empty(heads, self.head_dim))
-        self.attention_dropout = nn.Dropout(dropout)
-        nn.init.xavier_uniform_(self.att_source)
-        nn.init.xavier_uniform_(self.att_target)
-
-    def forward(self, hidden: torch.Tensor, edge_index: torch.Tensor, *, reverse: bool = False) -> torch.Tensor:
-        # hidden: (batch, nodes, dim); edge_index: (2, visible_edges), source -> target.
-        source, target = edge_index.to(hidden.device)
-        if reverse:
-            source, target = target, source
-        if source.numel() == 0:
-            return hidden.new_zeros(hidden.shape)
-        projected = self.projection(hidden).reshape(*hidden.shape[:2], self.heads, self.head_dim)
-        source_state = projected[:, source]
-        target_state = projected[:, target]
-        score = F.leaky_relu(
-            (source_state * self.att_source).sum(-1) + (target_state * self.att_target).sum(-1),
-            negative_slope=0.2,
+        if heads < 1:
+            raise ValueError("heads must be positive")
+        try:
+            from torch_geometric.nn import GATConv
+        except ImportError as error:
+            raise ImportError(
+                "GAT models require PyTorch Geometric. Install project dependencies with "
+                "`pip install -r requirements.txt`."
+            ) from error
+        self.convolution = GATConv(
+            hidden_dim,
+            hidden_dim,
+            heads=heads,
+            concat=False,
+            dropout=dropout,
+            add_self_loops=False,
         )
 
-        # Segment softmax over incoming neighbors for each target and head.
-        batch, num_nodes, _ = hidden.shape
-        index = target[None, :, None].expand(batch, -1, self.heads)
-        maxima = score.new_full((batch, num_nodes, self.heads), -torch.inf)
-        maxima.scatter_reduce_(1, index, score, reduce="amax", include_self=True)
-        weights = torch.exp(score - maxima[:, target])
-        normalizer = score.new_zeros((batch, num_nodes, self.heads))
-        normalizer.scatter_add_(1, index, weights)
-        weights = self.attention_dropout(weights / normalizer[:, target].clamp_min(1e-12))
+    def forward(self, hidden: torch.Tensor, edge_index: torch.Tensor, *, reverse: bool = False) -> torch.Tensor:
+        """Aggregate directed attention messages for each graph in the batch."""
+        # ``edge_index`` encodes prey -> consumer. Flipping it yields the
+        # consumer -> prey relation while retaining PyG's source -> target API.
+        edge_index = edge_index.to(device=hidden.device, dtype=torch.long)
+        if reverse:
+            edge_index = edge_index.flip(0)
+        if edge_index.numel() == 0:
+            return hidden.new_zeros(hidden.shape)
 
-        messages = source_state * weights[..., None]
-        target_index = target[None, :, None, None].expand(batch, -1, self.heads, self.head_dim)
-        aggregated = hidden.new_zeros((batch, num_nodes, self.heads, self.head_dim))
-        aggregated.scatter_add_(1, target_index, messages)
-        return aggregated.flatten(2)
+        batch_size, num_nodes, hidden_dim = hidden.shape
+        batched_edge_index = _batched_edge_index(edge_index, batch_size, num_nodes, hidden.device)
+        flattened_states = hidden.reshape(batch_size * num_nodes, hidden_dim)
+        attended_states = self.convolution(flattened_states, batched_edge_index)
+        return attended_states.reshape(batch_size, num_nodes, hidden_dim)
 
 
 class DirectedGATLayer(nn.Module):

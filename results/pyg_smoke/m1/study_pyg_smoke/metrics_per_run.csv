@@ -1,0 +1,3 @@
+model,setting,fold,split_seed,visible_level,web_id,web_name,study,ecosystem,num_nodes,num_visible_links,ap,base_ap,relative_ap,roc_auc,num_hidden_links,num_candidates
+M1_zero_shot,study,0,0,pool,165,AP1,Mendonca et al. (2018),marine,13,12,0.014991148577073475,0.020833333333333332,0.7195751316995268,0.08510638297872337,3,144
+M1_adapted,study,0,0,pool,165,AP1,Mendonca et al. (2018),marine,13,12,0.01582624480003737,0.020833333333333332,0.7596597504017938,0.14184397163120568,3,144

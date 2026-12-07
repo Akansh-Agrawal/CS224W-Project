@@ -46,8 +46,10 @@ and hidden links. Setting 1.5 folds are built by `web_folds` in `notebooks/data_
 
 # Graph models
 
-`src/models/common/` holds the shared batched backbone (one forward pass flags a batch of consumers and scores every
-resource for each), the masked-link training recipe, and the fold-safe runner.
+`src/models/common/` holds the shared batched PyTorch Geometric backbone: directed GraphSAGE mean aggregation for the
+default models and directed multi-head GAT for the attention ablations. One forward pass flags a batch of consumers and
+scores every resource for each; the batching helper creates disconnected PyG graph components so messages never cross
+between consumer queries. It also holds the masked-link training recipe and fold-safe runner.
 
 | ID | Folder | What it is |
 |---|---|---|

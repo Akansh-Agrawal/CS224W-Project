@@ -26,6 +26,13 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 from src.evaluation import build_cases, evaluate_case, save_results  # noqa: E402
 from src.models.m0.adapter import make_m0_scorer  # noqa: E402
 
+MODEL_NAME = "M0_per_web"
+
+
+def model_name_for(architecture: str) -> str:
+    """Return the stable result-table name for an M0 encoder variant."""
+    return "M0_GAT_per_web" if architecture == "gat" else MODEL_NAME
+
 
 def run_case(case, steps: int, hidden_dim: int, num_layers: int, architecture: str):
     torch.set_num_threads(1)
@@ -36,8 +43,7 @@ def run_case(case, steps: int, hidden_dim: int, num_layers: int, architecture: s
         num_layers=num_layers,
         architecture=architecture,
     )
-    model_name = "M0_GAT_per_web" if architecture == "gat" else "M0_per_web"
-    row = evaluate_case(model_name, case, scorer)
+    row = evaluate_case(model_name_for(architecture), case, scorer)
     if case.visible_level != "pool":
         row["setting"] = f"few_{case.visible_level}"
     return row
@@ -70,7 +76,7 @@ def main() -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     requested_ids = None if args.all_webs else args.web_ids
-    model_name = "M0_GAT_per_web" if args.architecture == "gat" else "M0_per_web"
+    model_name = model_name_for(args.architecture)
     cases = []
     for level in [None, *args.visible_levels]:
         for seed in args.seeds:

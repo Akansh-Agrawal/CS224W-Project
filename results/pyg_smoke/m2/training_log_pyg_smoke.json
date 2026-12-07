@@ -1,0 +1,24 @@
+[
+  {
+    "validation": [
+      {
+        "step": 2,
+        "loss": 0.6880824267864227,
+        "val_ap": 0.13698570412047711
+      }
+    ],
+    "best_step": 2,
+    "best_val_ap": 0.13698570412047711,
+    "seconds": 0.8,
+    "final_train_loss": 0.6880824267864227,
+    "setting": "study",
+    "seed": 0,
+    "fold": 0,
+    "device": "cpu",
+    "evaluation_seconds": 0.1,
+    "mean_relative_ap": {
+      "M2_zero_shot": 2.57,
+      "M2_adapted": 2.4
+    }
+  }
+]

@@ -32,7 +32,26 @@ class M0LinkPredictor(QueryLinkPredictor):
         super().__init__(
             QueryMessagePassingEncoder(node_feature_dim, hidden_dim, num_layers, dropout),
             PairDecoder(hidden_dim, node_feature_dim),
-        )
+    )
+    @torch.no_grad()
+    def score_pairs(self, graph: WebGraph, queries: np.ndarray, chunk: int = 64) -> np.ndarray:
+        """Return logits for ``(prey, consumer)`` queries in their input order.
+
+        Consumers are deduplicated so each query-conditioned graph is encoded
+        once per chunk, then the requested prey scores are gathered.
+        """
+        if chunk < 1:
+            raise ValueError("chunk must be positive")
+        queries = np.asarray(queries, dtype=int).reshape(-1, 2)
+        if not len(queries):
+            return np.empty(0, dtype=np.float64)
+        consumers, inverse = np.unique(queries[:, 1], return_inverse=True)
+        logits = np.zeros((len(consumers), graph.num_nodes), dtype=np.float64)
+        self.eval()
+        for start in range(0, len(consumers), chunk):
+            batch = torch.as_tensor(consumers[start : start + chunk], dtype=torch.long)
+            logits[start : start + chunk] = self(graph, batch).double().cpu().numpy()
+        return logits[inverse, queries[:, 0]]
 
 
 class M0GATLinkPredictor(QueryLinkPredictor):
@@ -54,15 +73,3 @@ class M0GATLinkPredictor(QueryLinkPredictor):
             QueryGATEncoder(node_feature_dim, hidden_dim, num_layers, dropout, heads),
             PairDecoder(hidden_dim, node_feature_dim),
         )
-
-    @torch.no_grad()
-    def score_pairs(self, graph: WebGraph, queries: np.ndarray, chunk: int = 64) -> np.ndarray:
-        """Logits for ``(prey, consumer)`` queries, grouped by consumer."""
-        queries = np.asarray(queries, dtype=int).reshape(-1, 2)
-        consumers, inverse = np.unique(queries[:, 1], return_inverse=True)
-        logits = np.zeros((len(consumers), graph.num_nodes), dtype=np.float64)
-        self.eval()
-        for start in range(0, len(consumers), chunk):
-            batch = torch.as_tensor(consumers[start : start + chunk], dtype=torch.long)
-            logits[start : start + chunk] = self(graph, batch).double().cpu().numpy()
-        return logits[inverse, queries[:, 0]]
