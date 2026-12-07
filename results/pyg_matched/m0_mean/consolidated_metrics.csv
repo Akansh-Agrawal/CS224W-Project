@@ -1,0 +1,5 @@
+model,setting,fold,split_seed,visible_level,web_id,web_name,study,ecosystem,num_nodes,num_visible_links,ap,base_ap,relative_ap,roc_auc,num_hidden_links,num_candidates,result_level,ap_std,base_ap_std,relative_ap_std,roc_auc_std,n_runs,n_webs,n_studies
+M0_per_web,same,0.0,0.0,pool,17.0,AEW09,Digel et al. (2014),terrestrial belowground,134.0,1862.0,0.8230891987970568,0.0291979949874686,28.18992191588203,0.9883305236250942,466.0,15960.0,run,,,,,,,
+M0_per_web,same,,,,17.0,,Digel et al. (2014),,,,0.8230891987970568,0.0291979949874686,28.18992191588203,0.9883305236250942,,,web,0.0,0.0,0.0,0.0,1.0,,
+M0_per_web,same,,,,,,Digel et al. (2014),,,,0.8230891987970568,0.0291979949874686,28.18992191588203,0.9883305236250942,,,study,0.0,0.0,0.0,0.0,,1.0,
+M0_per_web,same,,,,,,,,,,0.8230891987970568,0.0291979949874686,28.18992191588203,0.9883305236250942,,,overall,0.0,0.0,0.0,0.0,,,1.0

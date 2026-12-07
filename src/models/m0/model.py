@@ -12,27 +12,17 @@ import numpy as np
 import torch
 
 from src.models.common.graph import WebGraph
-from src.models.common.layers import PairDecoder, QueryGATEncoder, QueryLinkPredictor, QueryMessagePassingEncoder
+from src.models.common.layers import (
+    PairDecoder,
+    QueryGATEncoder,
+    QueryLinkPredictor,
+    QueryMessagePassingEncoder,
+)
 
 
-class M0LinkPredictor(QueryLinkPredictor):
-    """``forward(graph, consumers)`` returns ``(B, n)`` logits for prey ``v -> consumers[b]``."""
+class _PairScoringMixin:
+    """Score selected prey-consumer pairs from any M0 encoder variant."""
 
-    def __init__(
-        self,
-        node_feature_dim: int,
-        hidden_dim: int = 48,
-        num_layers: int = 3,
-        dropout: float = 0.1,
-    ) -> None:
-        if node_feature_dim < 1:
-            raise ValueError("node_feature_dim must be positive")
-        if hidden_dim < 1 or num_layers < 1:
-            raise ValueError("hidden_dim and num_layers must be positive")
-        super().__init__(
-            QueryMessagePassingEncoder(node_feature_dim, hidden_dim, num_layers, dropout),
-            PairDecoder(hidden_dim, node_feature_dim),
-    )
     @torch.no_grad()
     def score_pairs(self, graph: WebGraph, queries: np.ndarray, chunk: int = 64) -> np.ndarray:
         """Return logits for ``(prey, consumer)`` queries in their input order.
@@ -54,7 +44,27 @@ class M0LinkPredictor(QueryLinkPredictor):
         return logits[inverse, queries[:, 0]]
 
 
-class M0GATLinkPredictor(QueryLinkPredictor):
+class M0LinkPredictor(_PairScoringMixin, QueryLinkPredictor):
+    """``forward(graph, consumers)`` returns ``(B, n)`` logits for prey ``v -> consumers[b]``."""
+
+    def __init__(
+        self,
+        node_feature_dim: int,
+        hidden_dim: int = 48,
+        num_layers: int = 3,
+        dropout: float = 0.1,
+    ) -> None:
+        if node_feature_dim < 1:
+            raise ValueError("node_feature_dim must be positive")
+        if hidden_dim < 1 or num_layers < 1:
+            raise ValueError("hidden_dim and num_layers must be positive")
+        super().__init__(
+            QueryMessagePassingEncoder(node_feature_dim, hidden_dim, num_layers, dropout),
+            PairDecoder(hidden_dim, node_feature_dim),
+        )
+
+
+class M0GATLinkPredictor(_PairScoringMixin, QueryLinkPredictor):
     """M0 with a directed GAT encoder and the same pair decoder."""
 
     def __init__(

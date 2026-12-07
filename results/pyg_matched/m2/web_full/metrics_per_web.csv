@@ -1,0 +1,3 @@
+model,setting,web_id,study,ap,base_ap,relative_ap,roc_auc,ap_std,base_ap_std,relative_ap_std,roc_auc_std,n_runs
+M2_adapted,web,17,Digel et al. (2014),0.8408754800966391,0.0291979949874686,28.79908296639992,0.9906728397147782,0.0,0.0,0.0,0.0,1
+M2_zero_shot,web,17,Digel et al. (2014),0.8151482228476398,0.0291979949874686,27.91795200997496,0.9889414481917684,0.0,0.0,0.0,0.0,1

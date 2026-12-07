@@ -41,6 +41,8 @@ class TaxonHubLayer(nn.Module):
         self.attention = attention
         self.species_self = nn.Linear(hidden_dim, hidden_dim)
         if attention:
+            self.prey_to_species = nn.Linear(hidden_dim, hidden_dim, bias=False)
+            self.consumer_to_species = nn.Linear(hidden_dim, hidden_dim, bias=False)
             self.prey_attention = DirectedEdgeAttention(hidden_dim, heads, dropout)
             self.consumer_attention = DirectedEdgeAttention(hidden_dim, heads, dropout)
         else:
@@ -69,8 +71,10 @@ class TaxonHubLayer(nn.Module):
         family_next = self.family_norm(F.relu(self.family_self(family) + self.species_to_family(_hub_mean(species, family_ids, family.shape[1]))) + family)
         if self.attention:
             edge_index = graph.extra["edge_index"]
-            prey_messages = self.prey_attention(species, edge_index)
-            consumer_messages = self.consumer_attention(species, edge_index, reverse=True)
+            prey_messages = self.prey_to_species(self.prey_attention(species, edge_index))
+            consumer_messages = self.consumer_to_species(
+                self.consumer_attention(species, edge_index, reverse=True)
+            )
         else:
             prey_messages, consumer_messages = self.food_messages(graph, species)
         update = (

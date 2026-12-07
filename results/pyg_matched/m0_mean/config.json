@@ -1,0 +1,21 @@
+{
+  "model": "M0_per_web",
+  "architecture": "mean",
+  "settings": [
+    "same"
+  ],
+  "split_source": "data/processed/splits.pkl",
+  "visible_graph": "pool (80% of each web's real links)",
+  "final_positives": "hidden (remaining 20%; evaluator-only)",
+  "seeds": [
+    0
+  ],
+  "requested_web_ids": [
+    17
+  ],
+  "workers": 1,
+  "training": "per web: masked-link steps on 90% of visible links, early stopping on the other 10%",
+  "steps": 1000,
+  "hidden_dim": 48,
+  "num_layers": 3
+}

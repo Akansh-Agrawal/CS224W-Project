@@ -109,8 +109,8 @@ class DirectedEdgeAttention(nn.Module):
 
     def __init__(self, hidden_dim: int, heads: int = 4, dropout: float = 0.1) -> None:
         super().__init__()
-        if heads < 1:
-            raise ValueError("heads must be positive")
+        if heads < 1 or hidden_dim % heads:
+            raise ValueError("hidden_dim must be divisible by a positive number of heads")
         try:
             from torch_geometric.nn import GATConv
         except ImportError as error:
@@ -120,11 +120,12 @@ class DirectedEdgeAttention(nn.Module):
             ) from error
         self.convolution = GATConv(
             hidden_dim,
-            hidden_dim,
+            hidden_dim // heads,
             heads=heads,
-            concat=False,
+            concat=True,
             dropout=dropout,
             add_self_loops=False,
+            bias=False,
         )
 
     def forward(self, hidden: torch.Tensor, edge_index: torch.Tensor, *, reverse: bool = False) -> torch.Tensor:
