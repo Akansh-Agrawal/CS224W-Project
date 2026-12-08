@@ -107,7 +107,8 @@ def write_training_log(out_root: Path, tag: str, histories: list[dict[str, Any]]
         fcntl.flock(lock, fcntl.LOCK_EX)
         previous = json.loads(log_path.read_text()) if log_path.exists() else []
         keyed = {(h["setting"], h["seed"], h["fold"]): h for h in previous + histories}
-        log_path.write_text(json.dumps(sorted(keyed.values(), key=lambda h: (h["setting"], h["seed"], h["fold"])), indent=2))
+        ordered = sorted(keyed.values(), key=lambda h: (h["setting"], h["seed"], h["fold"]))
+        log_path.write_text(json.dumps(ordered, indent=2))
         fcntl.flock(lock, fcntl.LOCK_UN)
 
 

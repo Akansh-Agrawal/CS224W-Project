@@ -45,7 +45,10 @@ def graph_builder(context: Any = None) -> GraphBuilder:
 
 SPEC = ModelSpec(
     name="M1",
-    description="M0 (directed message passing with the consumer flag) pretrained on the fold's training webs; zero_shot = M0 (pretrained in Setting 1), adapted = M1",
+    description=(
+        "M0 (directed message passing with the consumer flag) pretrained on the fold's training webs; "
+        "zero_shot = M0 (pretrained in Setting 1), adapted = M1"
+    ),
     config=CONFIG,
     make_model=build_m1,
     make_graph_builder=graph_builder,
@@ -77,7 +80,10 @@ def level_spec(level: str) -> ModelSpec:
     return dataclasses.replace(
         SPEC,
         name=f"M1_train_{level}",
-        description=f"M1 pretrained with {LEVEL_SHARES[level]:.0%} of each training web's links visible ({level}); scored at {level} only",
+        description=(
+            f"M1 pretrained with {LEVEL_SHARES[level]:.0%} of each training web's links visible ({level}); "
+            f"scored at {level} only"
+        ),
         config=config,
     )
 

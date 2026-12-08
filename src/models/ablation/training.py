@@ -39,7 +39,8 @@ VARIANTS = {
     },
     "m1_functional_traits_only": {
         "name": "M1_functional_traits_only",
-        "description": "M1 retaining metabolic and movement traits but removing body mass and its missingness indicator",
+        "description": "M1 retaining metabolic and movement traits but removing body mass and its "
+        "missingness indicator",
         "seed": 155_000,
     },
     "m1_no_pair_features": {

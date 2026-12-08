@@ -274,35 +274,11 @@ def run_job(
         _release_device_cache(device)
         history = {**history, "setting": setting, "seed": seed, "fold": fold, "device": device}
 
-        variants = scored_variants(spec)
-        scorers = {
-            suffix: make_transfer_scorer(spec, model, context, adapt=adapted, model_seed=spec.model_seed + 1)
-            for suffix, adapted in variants
-        }
-        completed = completed_keys(out_path, tag)
-        relative_ap: dict[str, list[float]] = {}
         started = time.time()
-        for level in scored_levels(spec, levels):
-            cases = build_cases(setting, seed=seed, fold=fold, split="test", visible_level=level, web_ids=web_ids)
-            row_setting = level_setting(setting, level)
-            for case in cases:
-                for suffix, _ in variants:
-                    name = variant_name(spec.name, row_setting, suffix)
-                    done = (name, row_setting, case.web_id, seed, fold) in completed
-                    scores_file = score_path(model_key, tag, row_setting, name, case.web_id, seed)
-                    if done and (not save or scores_file.exists()):
-                        continue
-                    scores = scorers[suffix](case.scorer_input())
-                    if save:
-                        save_scores(scores_file, scores[case.candidates])
-                    if done:  # only the saved scores of a finished row were missing
-                        continue
-                    row = evaluate_case(name, case, lambda _model_input: scores)
-                    row["setting"] = row_setting
-                    append_row(out_path, tag, row)
-                    _release_device_cache(device)
-                    if level is None:
-                        relative_ap.setdefault(name, []).append(row["relative_ap"])
+        relative_ap = _score_fold(
+            spec, model, context, model_key=model_key, setting=setting, seed=seed, fold=fold, levels=levels,
+            web_ids=web_ids, out_path=out_path, tag=tag, device=device, save=save,
+        )
         history["evaluation_seconds"] = round(time.time() - started, 1)
         history["mean_relative_ap"] = {name: round(sum(v) / len(v), 2) for name, v in relative_ap.items()}
         lock_path.write_text("done")
@@ -310,6 +286,46 @@ def run_job(
     except BaseException:
         lock_path.unlink(missing_ok=True)
         raise
+
+
+def _score_fold(
+    spec: ModelSpec, model: torch.nn.Module, context: Any, *, model_key: str, setting: str, seed: int, fold: int,
+    levels: list[str], web_ids: list[int] | None, out_path: Path, tag: str, device: str, save: bool,
+) -> dict[str, list[float]]:
+    """Score every test web of a fold (zero-shot and adapted) and append the rows; returns relative AP per row name.
+
+    Rows already on disk are skipped. With ``save``, the candidate scores are saved
+    too, also for finished rows whose scores were missing.
+    """
+    variants = scored_variants(spec)
+    scorers = {
+        suffix: make_transfer_scorer(spec, model, context, adapt=adapted, model_seed=spec.model_seed + 1)
+        for suffix, adapted in variants
+    }
+    completed = completed_keys(out_path, tag)
+    relative_ap: dict[str, list[float]] = {}
+    for level in scored_levels(spec, levels):
+        cases = build_cases(setting, seed=seed, fold=fold, split="test", visible_level=level, web_ids=web_ids)
+        row_setting = level_setting(setting, level)
+        for case in cases:
+            for suffix, _ in variants:
+                name = variant_name(spec.name, row_setting, suffix)
+                done = (name, row_setting, case.web_id, seed, fold) in completed
+                scores_file = score_path(model_key, tag, row_setting, name, case.web_id, seed)
+                if done and (not save or scores_file.exists()):
+                    continue
+                scores = scorers[suffix](case.scorer_input())
+                if save:
+                    save_scores(scores_file, scores[case.candidates])
+                if done:  # only the saved scores of a finished row were missing
+                    continue
+                row = evaluate_case(name, case, lambda _model_input: scores)
+                row["setting"] = row_setting
+                append_row(out_path, tag, row)
+                _release_device_cache(device)
+                if level is None:
+                    relative_ap.setdefault(name, []).append(row["relative_ap"])
+    return relative_ap
 
 
 def main(model_key: str, description: str) -> None:
@@ -335,7 +351,9 @@ def main(model_key: str, description: str) -> None:
     config = {
         "model": spec.name,
         "description": spec.description,
-        "models": sorted({variant_name(spec.name, setting, suffix) for setting in args.settings for suffix, _ in scored_variants(spec)}),
+        "models": sorted({
+            variant_name(spec.name, setting, suffix) for setting in args.settings for suffix, _ in scored_variants(spec)
+        }),
         "split_source": "data/processed/splits.pkl",
         "pretraining": "fold training webs only (their 80% pool); early stopping on the fold's validation webs",
         "adaptation": "a copy fine-tuned on the test web's visible links only; skipped below min_adapt_links",
@@ -352,6 +370,19 @@ def main(model_key: str, description: str) -> None:
         aggregate(out_root, args.tag, config)
         return
 
+    jobs = _fold_jobs(spec, args, model_key, out_root)
+    print(f"{spec.name} on {args.device}: {len(jobs)} fold jobs in the queue", flush=True)
+
+    histories, failures = _run_jobs(jobs, model_key, args, out_root)
+    write_training_log(out_root, args.tag, histories)
+    aggregate(out_root, args.tag, config)
+    if failures:
+        pd.DataFrame(failures).to_csv(out_root / f"failures_{args.tag}_{os.getpid()}.csv", index=False)
+        raise SystemExit(f"{len(failures)} fold job(s) failed")
+
+
+def _fold_jobs(spec: ModelSpec, args: argparse.Namespace, model_key: str, out_root: Path) -> list[tuple]:
+    """The ``(setting, seed, fold, levels)`` jobs to run; with ``--retry-incomplete`` only those missing rows."""
     splits = load_splits()
     jobs = []
     for setting in sorted(args.settings, key=SETTING_ORDER.get):
@@ -370,8 +401,11 @@ def main(model_key: str, description: str) -> None:
             release_lock_for_retry(job_lock(model_key, args.tag, setting, seed, fold))
             incomplete_jobs.append((setting, seed, fold, levels))
         jobs = incomplete_jobs
-    print(f"{spec.name} on {args.device}: {len(jobs)} fold jobs in the queue", flush=True)
+    return jobs
 
+
+def _run_jobs(jobs: list[tuple], model_key: str, args: argparse.Namespace, out_root: Path) -> tuple[list, list]:
+    """Run the fold jobs in worker processes; returns the pretraining histories and the failures."""
     histories, failures = [], []
     with ProcessPoolExecutor(max_workers=args.workers) as executor:
         futures = {
@@ -405,12 +439,7 @@ def main(model_key: str, description: str) -> None:
                 f"mean_relative_AP={history.get('mean_relative_ap')}",
                 flush=True,
             )
-
-    write_training_log(out_root, args.tag, histories)
-    aggregate(out_root, args.tag, config)
-    if failures:
-        pd.DataFrame(failures).to_csv(out_root / f"failures_{args.tag}_{os.getpid()}.csv", index=False)
-        raise SystemExit(f"{len(failures)} fold job(s) failed")
+    return histories, failures
 
 
 def configure_threads() -> None:

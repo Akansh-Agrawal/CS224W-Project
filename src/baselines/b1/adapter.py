@@ -15,6 +15,7 @@ from typing import Any, Callable
 
 import networkx as nx
 import numpy as np
+import pandas as pd
 
 from .upstream import OLP
 
@@ -90,22 +91,7 @@ def make_b1_scorer(model_seed: int = 10_000) -> Callable[[dict[str, Any]], np.nd
         visible_graph.add_nodes_from(range(len(mapping)))
         visible_graph.add_edges_from(map(tuple, visible))
 
-        ordered_visible = sorted(visible_graph.edges())
-        internal_graph_edges = random.sample(
-            ordered_visible,
-            int(len(ordered_visible) * 0.8),
-        )
-        internal_graph = nx.DiGraph()
-        internal_graph.add_nodes_from(visible_graph.nodes())
-        internal_graph.add_edges_from(internal_graph_edges)
-
-        positive_train = np.asarray(
-            sorted(set(ordered_visible) - set(internal_graph_edges)), dtype=int
-        )
-        negative_train = _unobserved_pairs(visible_graph)
-        if len(negative_train) > 10_000:
-            indices = random.sample(range(len(negative_train)), 10_000)
-            negative_train = negative_train[indices]
+        internal_graph, positive_train, negative_train = _dropout_examples(visible_graph)
 
         with (DATA_ROOT / "fw_attr_types.pickle").open("rb") as metadata_file:
             attribute_types = pickle.load(metadata_file)
@@ -129,28 +115,59 @@ def make_b1_scorer(model_seed: int = 10_000) -> Callable[[dict[str, Any]], np.nd
         score_frame = candidate_features.copy()
         score_frame.insert(2, "TP", 0)
 
-        # Reuse the published feature list, internal CV, random oversampling,
-        # and random-forest hyperparameter grid. The dummy score labels are
-        # never used by model selection or fitting.
-        with tempfile.TemporaryDirectory(prefix=f"b1_web_{web_id}_") as temporary_directory:
-            feature_dir = Path(temporary_directory) / "features"
-            feature_names = OLP.creat_numpy_files_food_web(
-                str(feature_dir), score_frame, train_frame, attributes,
-                include_topo=True, details=False, seed=effective_seed,
-            )
-            depth, estimators = OLP.model_selection(
-                str(feature_dir), [3, 5, 7, 10, 12], [25, 50, 90, 120],
-                details=False, seed=effective_seed, metric="PR-AUC",
-            )
-
-            x_train = np.load(feature_dir / "X_Eseen.npy")
-            y_train = np.load(feature_dir / "y_Eseen.npy")
-            x_candidates = np.load(feature_dir / "X_Eunseen.npy")
-
-            model = OLP.RandomForestClassifier(
-                n_estimators=estimators, max_depth=depth, random_state=effective_seed
-            ).fit(x_train, y_train)
-            positive_index = list(model.classes_).index(1)
-            return model.predict_proba(x_candidates)[:, positive_index]
+        return _fit_and_score(train_frame, score_frame, attributes, web_id, effective_seed)
 
     return score
+
+
+def _dropout_examples(visible_graph: nx.DiGraph) -> tuple[nx.DiGraph, np.ndarray, np.ndarray]:
+    """B1's training examples: a random 80% of the visible links form the inner graph, the other 20% are positives.
+
+    Negatives are unobserved pairs, at most 10,000. Draws from the ``random`` state the scorer seeded.
+    """
+    ordered_visible = sorted(visible_graph.edges())
+    internal_graph_edges = random.sample(
+        ordered_visible,
+        int(len(ordered_visible) * 0.8),
+    )
+    internal_graph = nx.DiGraph()
+    internal_graph.add_nodes_from(visible_graph.nodes())
+    internal_graph.add_edges_from(internal_graph_edges)
+
+    positive_train = np.asarray(
+        sorted(set(ordered_visible) - set(internal_graph_edges)), dtype=int
+    )
+    negative_train = _unobserved_pairs(visible_graph)
+    if len(negative_train) > 10_000:
+        indices = random.sample(range(len(negative_train)), 10_000)
+        negative_train = negative_train[indices]
+    return internal_graph, positive_train, negative_train
+
+
+def _fit_and_score(
+    train_frame: pd.DataFrame, score_frame: pd.DataFrame, attributes: dict, web_id: int, seed: int
+) -> np.ndarray:
+    """Tune and fit B1's random forest on the training examples, then score the candidate pairs."""
+    # Reuse the published feature list, internal CV, random oversampling,
+    # and random-forest hyperparameter grid. The dummy score labels are
+    # never used by model selection or fitting.
+    with tempfile.TemporaryDirectory(prefix=f"b1_web_{web_id}_") as temporary_directory:
+        feature_dir = Path(temporary_directory) / "features"
+        OLP.creat_numpy_files_food_web(
+            str(feature_dir), score_frame, train_frame, attributes,
+            include_topo=True, details=False, seed=seed,
+        )
+        depth, estimators = OLP.model_selection(
+            str(feature_dir), [3, 5, 7, 10, 12], [25, 50, 90, 120],
+            details=False, seed=seed, metric="PR-AUC",
+        )
+
+        x_train = np.load(feature_dir / "X_Eseen.npy")
+        y_train = np.load(feature_dir / "y_Eseen.npy")
+        x_candidates = np.load(feature_dir / "X_Eunseen.npy")
+
+        model = OLP.RandomForestClassifier(
+            n_estimators=estimators, max_depth=depth, random_state=seed
+        ).fit(x_train, y_train)
+        positive_index = list(model.classes_).index(1)
+        return model.predict_proba(x_candidates)[:, positive_index]

@@ -12,12 +12,9 @@ from typing import Any
 import networkx as nx
 import numpy as np
 import pandas as pd
-from imblearn.over_sampling import RandomOverSampler
-from sklearn.metrics import average_precision_score
-from sklearn.model_selection import StratifiedKFold, StratifiedShuffleSplit
 
 from . import adapter
-from .transfer import TOPOLOGY_FEATURES
+from .transfer import TOPOLOGY_FEATURES, fit_forest, select_forest_params
 from .upstream import OLP
 
 
@@ -169,46 +166,8 @@ def fit_pooled_vanilla_forest(
     y = pd.concat(labels, ignore_index=True).to_numpy(dtype=int)
     x = x_df.fillna(x_df.mean()).fillna(0).to_numpy(dtype=np.float32)
 
-    tune_rows = min(25_000, len(y))
-    sampler_split = StratifiedShuffleSplit(n_splits=1, train_size=tune_rows, random_state=model_seed)
-    tune_idx, _ = next(sampler_split.split(x, y))
-    x_tune, y_tune = x[tune_idx], y[tune_idx]
-    print(f"Tuning full B1 features on {len(y_tune):,}/{len(y):,} pooled examples", flush=True)
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=model_seed)
-    depths, estimators = [3, 5, 7, 10, 12], [25, 50, 90, 120]
-    best, best_score = (depths[0], estimators[0]), -np.inf
-    for depth in depths:
-        for n_estimators in estimators:
-            fold_scores = []
-            for train_idx, valid_idx in cv.split(x_tune, y_tune):
-                sampler = RandomOverSampler(random_state=model_seed)
-                x_train, y_train = sampler.fit_resample(x_tune[train_idx], y_tune[train_idx])
-                forest = OLP.RandomForestClassifier(
-                    max_depth=depth,
-                    n_estimators=n_estimators,
-                    random_state=model_seed,
-                    n_jobs=-1,
-                ).fit(x_train, y_train)
-                # RandomForest's prediction parallelism emits one sklearn
-                # configuration warning per worker in this environment. It
-                # does not change predictions, so keep validation serial.
-                forest.n_jobs = 1
-                positive_class = list(forest.classes_).index(1)
-                fold_scores.append(
-                    average_precision_score(
-                        y_tune[valid_idx], forest.predict_proba(x_tune[valid_idx])[:, positive_class]
-                    )
-                )
-            score = float(np.mean(fold_scores))
-            if score > best_score:
-                best, best_score = (depth, n_estimators), score
-
-    sampler = RandomOverSampler(random_state=model_seed)
-    x_train, y_train = sampler.fit_resample(x, y)
-    print(f"Fitting full-feature B1 forest on {len(y_train):,} oversampled rows; params={best}", flush=True)
-    forest = OLP.RandomForestClassifier(
-        max_depth=best[0], n_estimators=best[1], random_state=model_seed, n_jobs=-1
-    ).fit(x_train, y_train)
+    best = select_forest_params(x, y, model_seed, serial_predict=True)
+    forest = fit_forest(x, y, best, model_seed)
     forest.n_jobs = 1
     return forest, best
 

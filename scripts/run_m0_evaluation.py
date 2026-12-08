@@ -121,6 +121,12 @@ def main() -> None:
         f"{len(completed)} already complete"
     )
 
+    failures = _run_pending(args, pending, metrics_path)
+    _finish(failures, metrics_path, output_dir)
+
+
+def _run_pending(args: argparse.Namespace, pending: list, metrics_path: Path) -> list[dict]:
+    """Run the pending cases in worker processes and append each finished row at once; returns the failures."""
     failures = []
     with ProcessPoolExecutor(max_workers=args.workers) as executor:
         futures = {
@@ -153,7 +159,11 @@ def main() -> None:
                     {"web_id": case.web_id, "split_seed": case.seed, "error": repr(error)}
                 )
                 print(f"FAILED web={case.web_id} seed={case.seed}: {error}", file=sys.stderr)
+    return failures
 
+
+def _finish(failures: list[dict], metrics_path: Path, output_dir: Path) -> None:
+    """Write failures.csv, rebuild the summary tables, and stop with an error if any case failed."""
     if failures:
         pd.DataFrame(failures).to_csv(output_dir / "failures.csv", index=False)
 

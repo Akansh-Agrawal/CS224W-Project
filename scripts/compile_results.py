@@ -129,22 +129,8 @@ def compile_auxiliary(
     return total_rows
 
 
-def compile_results(
-    results_dir: Path,
-    summary_path: Path,
-    detail_path: Path,
-    aggregate_path: Path,
-) -> tuple[int, int, int, int]:
-    sources = gather_sources(results_dir)
-    if not sources:
-        raise FileNotFoundError(f"No experiment CSVs found under {results_dir}")
-
-    # Discover the union of columns first, then stream one source at a time.
-    columns = {"source_experiment", "source_file", "source_table", "run_scope"}
-    for path in sources:
-        columns.update(pd.read_csv(path, nrows=0).columns)
-    columns.add("result_level")
-
+def _column_order(columns: set[str]) -> list[str]:
+    """The compiled tables' column order: source columns, keys, counts and metrics first, the rest sorted."""
     preferred = [
         "source_experiment",
         "run_scope",
@@ -178,6 +164,26 @@ def compile_results(
     ]
     ordered = [column for column in preferred if column in columns]
     ordered.extend(sorted(columns - set(ordered)))
+    return ordered
+
+
+def compile_results(
+    results_dir: Path,
+    summary_path: Path,
+    detail_path: Path,
+    aggregate_path: Path,
+) -> tuple[int, int, int, int]:
+    sources = gather_sources(results_dir)
+    if not sources:
+        raise FileNotFoundError(f"No experiment CSVs found under {results_dir}")
+
+    # Discover the union of columns first, then stream one source at a time.
+    columns = {"source_experiment", "source_file", "source_table", "run_scope"}
+    for path in sources:
+        columns.update(pd.read_csv(path, nrows=0).columns)
+    columns.add("result_level")
+
+    ordered = _column_order(columns)
 
     for path in (summary_path, detail_path, aggregate_path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -233,34 +239,21 @@ def compile_results(
             summary = aggregates = frame.iloc[0:0]
             detail = frame
 
-        if not summary.empty:
-            summary.to_csv(
-                summary_path,
-                index=False,
-                mode="a" if summary_started else "w",
-                header=not summary_started,
-            )
-            summary_started = True
-            summary_rows += len(summary)
-        if not aggregates.empty:
-            aggregates.to_csv(
-                aggregate_path,
-                index=False,
-                mode="a" if aggregate_started else "w",
-                header=not aggregate_started,
-            )
-            aggregate_started = True
-            aggregate_rows += len(aggregates)
-        if not detail.empty:
-            detail.to_csv(
-                detail_path,
-                index=False,
-                mode="a" if detail_started else "w",
-                header=not detail_started,
-            )
-            detail_started = True
-            detail_rows += len(detail)
+        summary_started = _append_rows(summary, summary_path, summary_started)
+        summary_rows += len(summary)
+        aggregate_started = _append_rows(aggregates, aggregate_path, aggregate_started)
+        aggregate_rows += len(aggregates)
+        detail_started = _append_rows(detail, detail_path, detail_started)
+        detail_rows += len(detail)
     return summary_rows, detail_rows, aggregate_rows, len(sources)
+
+
+def _append_rows(frame: pd.DataFrame, path: Path, started: bool) -> bool:
+    """Append rows to a compiled CSV (header on the first write only); returns whether the file has been started."""
+    if frame.empty:
+        return started
+    frame.to_csv(path, index=False, mode="a" if started else "w", header=not started)
+    return True
 
 
 def main() -> None:

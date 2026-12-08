@@ -29,40 +29,48 @@ M6_HYPERPARAMETERS = {**m6.HYPERPARAMETERS, "attention_heads": 4}
 
 
 def build_m1_gat(context=None) -> M0GATLinkPredictor:
-    hp = M1_HYPERPARAMETERS
+    params = M1_HYPERPARAMETERS
     return M0GATLinkPredictor(
-        len(FEATURE_COLUMNS), hidden_dim=hp["hidden_dim"], num_layers=hp["num_layers"],
-        dropout=hp["dropout"], heads=hp["attention_heads"],
+        len(FEATURE_COLUMNS), hidden_dim=params["hidden_dim"], num_layers=params["num_layers"],
+        dropout=params["dropout"], heads=params["attention_heads"],
     )
 
 
 def build_m2_gat(context=None) -> TrophicLinkPredictor:
-    hp = M2_HYPERPARAMETERS
+    params = M2_HYPERPARAMETERS
     node_dim = TRAIT_DIM + HEIGHT_FEATURES
     return TrophicLinkPredictor(
-        QueryGATEncoder(node_dim, hp["hidden_dim"], hp["num_layers"], hp["dropout"], hp["attention_heads"]),
-        PairDecoder(hp["hidden_dim"], node_dim),
-        TrophicPositionLayer(hp["trophic_hidden_dim"], hp["trophic_iterations"], attention=True, heads=hp["attention_heads"]),
-        hp["auxiliary_weight"],
+        QueryGATEncoder(
+            node_dim, params["hidden_dim"], params["num_layers"], params["dropout"], params["attention_heads"]
+        ),
+        PairDecoder(params["hidden_dim"], node_dim),
+        TrophicPositionLayer(
+            params["trophic_hidden_dim"], params["trophic_iterations"], attention=True, heads=params["attention_heads"]
+        ),
+        params["auxiliary_weight"],
     )
 
 
 def build_m5_gat(context=None) -> B1ResidualPredictor:
-    hp = M5_HYPERPARAMETERS
+    params = M5_HYPERPARAMETERS
     return B1ResidualPredictor(
-        QueryGATEncoder(len(FEATURE_COLUMNS), hp["hidden_dim"], hp["num_layers"], hp["dropout"], hp["attention_heads"]),
-        PairDecoder(hp["hidden_dim"], len(FEATURE_COLUMNS)),
+        QueryGATEncoder(
+            len(FEATURE_COLUMNS), params["hidden_dim"], params["num_layers"], params["dropout"],
+            params["attention_heads"],
+        ),
+        PairDecoder(params["hidden_dim"], len(FEATURE_COLUMNS)),
     )
 
 
 def build_m6_gat(context: TaxonContext) -> TaxonHubLinkPredictor:
-    hp = M6_HYPERPARAMETERS
+    params = M6_HYPERPARAMETERS
     return TaxonHubLinkPredictor(
         TaxonHubEncoder(
             len(FEATURE_COLUMNS), len(context.genus_vocabulary), len(context.family_vocabulary),
-            hp["hidden_dim"], hp["num_layers"], hp["dropout"], attention=True, heads=hp["attention_heads"],
+            params["hidden_dim"], params["num_layers"], params["dropout"],
+            attention=True, heads=params["attention_heads"],
         ),
-        PairDecoder(hp["hidden_dim"], len(FEATURE_COLUMNS)),
+        PairDecoder(params["hidden_dim"], len(FEATURE_COLUMNS)),
     )
 
 
@@ -72,7 +80,8 @@ SPECS = {
         make_model=build_m1_gat, hyperparameters=M1_HYPERPARAMETERS, model_seed=150_000,
     ),
     "m2_gat": dataclasses.replace(
-        m2.SPEC, name="M2_GAT", description="M2 trophic predictor and link predictor using directed multi-head attention",
+        m2.SPEC, name="M2_GAT",
+        description="M2 trophic predictor and link predictor using directed multi-head attention",
         make_model=build_m2_gat, hyperparameters=M2_HYPERPARAMETERS, model_seed=151_000,
     ),
     "m5_gat": dataclasses.replace(

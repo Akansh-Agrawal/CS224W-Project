@@ -435,7 +435,9 @@ def audit_splits() -> dict[str, int]:
         tested = []
         for fold_id, fold in enumerate(folds):
             train, validation, test = (set(fold[name]) for name in ("train", "val", "test"))
-            assert not (train & validation or train & test or validation & test), f"web, seed={seed}, fold={fold_id}: web overlap"
+            assert not (train & validation or train & test or validation & test), (
+                f"web, seed={seed}, fold={fold_id}: web overlap"
+            )
             assert train | validation | test == all_webs, f"web, seed={seed}, fold={fold_id}: webs missing"
             tested.extend(fold["test"])
             fold_checks += 1
