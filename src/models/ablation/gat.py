@@ -29,6 +29,7 @@ M6_HYPERPARAMETERS = {**m6.HYPERPARAMETERS, "attention_heads": 4}
 
 
 def build_m1_gat(context=None) -> M0GATLinkPredictor:
+    """M1 with 4-head GATConv attention in place of mean messages."""
     params = M1_HYPERPARAMETERS
     return M0GATLinkPredictor(
         len(FEATURE_COLUMNS), hidden_dim=params["hidden_dim"], num_layers=params["num_layers"],
@@ -37,6 +38,7 @@ def build_m1_gat(context=None) -> M0GATLinkPredictor:
 
 
 def build_m2_gat(context=None) -> TrophicLinkPredictor:
+    """M2 with attention in the encoder and inside the trophic layer."""
     params = M2_HYPERPARAMETERS
     node_dim = TRAIT_DIM + HEIGHT_FEATURES
     return TrophicLinkPredictor(
@@ -52,6 +54,7 @@ def build_m2_gat(context=None) -> TrophicLinkPredictor:
 
 
 def build_m5_gat(context=None) -> B1ResidualPredictor:
+    """M5 (B1 logit plus a learned residual) with an attention encoder."""
     params = M5_HYPERPARAMETERS
     return B1ResidualPredictor(
         QueryGATEncoder(
@@ -63,6 +66,7 @@ def build_m5_gat(context=None) -> B1ResidualPredictor:
 
 
 def build_m6_gat(context: TaxonContext) -> TaxonHubLinkPredictor:
+    """M6 with attention on the feeding links; the messages to and from the taxon hubs stay mean-based."""
     params = M6_HYPERPARAMETERS
     return TaxonHubLinkPredictor(
         TaxonHubEncoder(

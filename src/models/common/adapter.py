@@ -26,7 +26,7 @@ def make_transfer_scorer(
     candidate list. It returns an ``n x n`` probability matrix.
     """
     if model_seed == 0:
-        raise ValueError("model_seed must be non-zero for reproducibility")
+        raise ValueError("model_seed must be non-zero, so model randomness never reuses the split seed")
     build_graph = spec.make_graph_builder(context)
 
     def score(model_input: dict[str, Any]) -> np.ndarray:

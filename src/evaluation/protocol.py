@@ -182,6 +182,8 @@ class EvaluationCase:
     ``visible`` is the graph supplied to the model. ``hidden`` is deliberately
     available only to this evaluation object, never to the scorer contract.
     ``pool`` defines the fixed candidate set, including in few-link settings.
+    So in Setting 4 a scorer must use ``candidate_pairs`` only as the list of
+    pairs to score: the pairs left out of it are pool links it is not shown.
     """
 
     def __init__(

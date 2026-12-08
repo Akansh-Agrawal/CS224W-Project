@@ -33,10 +33,13 @@ CONFIG = TrainingConfig()
 
 
 def build_m1(context: Any = None) -> M0LinkPredictor:
+    """The M0 network (query message-passing encoder and pair decoder) with the hyperparameters above."""
     return M0LinkPredictor(len(FEATURE_COLUMNS), **HYPERPARAMETERS)
 
 
 def graph_builder(context: Any = None) -> GraphBuilder:
+    """Model input of M1: the species traits and the visible links, nothing else."""
+
     def build(web: WebRecord, visible: np.ndarray) -> WebGraph:
         return build_web_graph(web.node_features, visible)
 

@@ -66,7 +66,7 @@ def make_b1_scorer(model_seed: int = 10_000) -> Callable[[dict[str, Any]], np.nd
     examples. Unobserved pairs are the published B1's noisy-negative pool.
     """
     if model_seed == 0:
-        raise ValueError("model_seed must be non-zero for reproducibility.")
+        raise ValueError("model_seed must be non-zero, so model randomness never reuses the split seed")
 
     def score(model_input: dict[str, Any]) -> np.ndarray:
         metadata = model_input["metadata"]

@@ -160,7 +160,7 @@ network and its inputs, its seed). `runner.load_spec("<key>")` finds it; the sha
 | M5 | `src/models/m5/` | Starts from the B1 random-forest logit, fitted on the test web's visible links, and learns only a cross-web, directed-GNN residual correction; B1 pair logits are cached across folds and restarts. It is not adapted and does not run Setting 1 |
 | M6 | `src/models/m6/` | Taxon-hub R-GCN: shared, fold-local genus/family embeddings exchange relation-specific messages with species; unseen taxa use learned `<UNK>` hubs |
 | M1 at a Setting 4 level | `m1_train_f05` (also `_f20`, `_f50`) in `src/models/m1/training.py` | M1 pretrained with only 5, 20 or 50% of each training web's links visible, scored at that level only |
-| GAT variants | `m1_gat`, `m2_gat`, `m5_gat`, `m6_gat` in `src/models/ablation/gat.py` | the same models with 4-head PyG `GATConv` attention instead of mean aggregation |
+| GAT variants | `m1_gat`, `m2_gat`, `m5_gat`, `m6_gat` in `src/models/ablation/gat.py` | the same models with 4-head PyG `GATConv` attention instead of mean aggregation ("M3/4" in `results/RESULTS_OVERVIEW.md`) |
 | Ablations | `src/models/ablation/training.py` | M1 without one input group (traits, pair features, diet-overlap or degree features) and M2 with fixed visible-link heights |
 
 ## Baselines

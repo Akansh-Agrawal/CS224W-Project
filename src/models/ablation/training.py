@@ -85,6 +85,7 @@ class VisibleTrophicPredictor(QueryLinkPredictor):
 
 
 def variant_from_env() -> str:
+    """The variant named by CS224W_ABLATION_VARIANT (default m1_no_traits)."""
     variant = os.environ.get("CS224W_ABLATION_VARIANT", "m1_no_traits")
     if variant not in VARIANTS:
         raise ValueError(f"unknown ablation variant {variant!r}; choose one of {sorted(VARIANTS)}")
@@ -92,6 +93,7 @@ def variant_from_env() -> str:
 
 
 def build_model(variant: str) -> nn.Module:
+    """The network of one variant: M1's, minus some pair features, or plus fixed visible-link heights."""
     node_dim = len(FEATURE_COLUMNS)
     hidden = HYPERPARAMETERS["hidden_dim"]
     dropout = HYPERPARAMETERS["dropout"]
@@ -118,6 +120,8 @@ def build_model(variant: str) -> nn.Module:
 
 
 def graph_builder(variant: str) -> GraphBuilder:
+    """Model input of one variant: removed trait columns are set to zero; m2_visible_trophic adds trophic levels."""
+
     def build(web: WebRecord, visible: np.ndarray) -> WebGraph:
         graph = build_web_graph(web.node_features, visible, with_trophic=variant == "m2_visible_trophic")
         if variant in {"m1_no_traits", "m1_mass_only", "m1_functional_traits_only"}:
@@ -133,6 +137,7 @@ def graph_builder(variant: str) -> GraphBuilder:
 
 
 def make_spec(variant: str) -> ModelSpec:
+    """The ModelSpec of one variant: M1's training recipe with the variant's own name, network and seed."""
     if variant not in VARIANTS:
         raise ValueError(f"unknown ablation variant {variant!r}")
     metadata = VARIANTS[variant]
