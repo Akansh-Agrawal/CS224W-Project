@@ -22,7 +22,7 @@ from scripts.ablations import group_fewshot as gfs
 from src.evaluation import build_cases
 from src.models.common.runner import load_spec
 from src.models.common.training import WebRecord
-from src.models.m0.data import FEATURE_COLUMNS
+from src.models.common.data import FEATURE_COLUMNS
 
 # Studies of 8, 7, 5 and 1 webs, as in the terrestrial aboveground fold.
 STUDIES = {**dict.fromkeys(range(8), "A"), **dict.fromkeys(range(10, 17), "B"), **dict.fromkeys(range(20, 25), "C")}

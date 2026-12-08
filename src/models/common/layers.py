@@ -183,17 +183,12 @@ class QueryGATEncoder(nn.Module):
 
 
 class PairDecoder(nn.Module):
-    """Eq. 2: ``s(u, v) = MLP([h_{v|u}, x_u, x_v, log m_v - log m_u, z(u, v)])``.
-
-    ``extra_pair_dim`` appends ``graph.extra["pair"][v, u]`` (an ``(n, n, k)``
-    tensor, rows prey) to ``z(u, v)``, e.g. C2's related-species link rates.
-    """
+    """Eq. 2: ``s(u, v) = MLP([h_{v|u}, x_u, x_v, log m_v - log m_u, z(u, v)])``."""
 
     def __init__(
         self,
         hidden_dim: int,
         node_feature_dim: int,
-        extra_pair_dim: int = 0,
         *,
         include_structural_features: bool = True,
         structural_feature_indices: tuple[int, ...] | None = None,
@@ -205,7 +200,6 @@ class PairDecoder(nn.Module):
             index < 0 or index >= NUM_PAIR_FEATURES for index in structural_feature_indices
         ):
             raise ValueError("structural_feature_indices contains an invalid feature index")
-        self.extra_pair_dim = extra_pair_dim
         self.include_structural_features = include_structural_features
         self.structural_feature_indices = structural_feature_indices
         structural_dim = (
@@ -213,7 +207,7 @@ class PairDecoder(nn.Module):
             if structural_feature_indices is not None
             else (NUM_PAIR_FEATURES if include_structural_features else 0)
         )
-        input_dim = hidden_dim + 2 * node_feature_dim + 1 + structural_dim + extra_pair_dim
+        input_dim = hidden_dim + 2 * node_feature_dim + 1 + structural_dim
         self.mlp = nn.Sequential(
             nn.Linear(input_dim, hidden_dim),
             nn.ReLU(),
@@ -230,35 +224,22 @@ class PairDecoder(nn.Module):
             if self.structural_feature_indices is not None:
                 structure = structure[..., list(self.structural_feature_indices)]
             parts.append(structure)
-        if self.extra_pair_dim:
-            parts.append(graph.extra["pair"][:, consumers].permute(1, 0, 2))
         return self.mlp(torch.cat(parts, dim=-1)).squeeze(-1)
 
 
 class QueryLinkPredictor(nn.Module):
-    """Encoder, optional pair module, and decoder; returns ``(B, n)`` logits.
+    """Encoder and pair decoder; returns ``(B, n)`` logits.
 
     ``logits[b, v]`` scores the link ``v -> consumers[b]`` (prey ``v`` eaten by
     the flagged consumer).
     """
 
-    def __init__(self, encoder: nn.Module, decoder: PairDecoder, pair_module: nn.Module | None = None) -> None:
+    def __init__(self, encoder: nn.Module, decoder: PairDecoder) -> None:
         super().__init__()
         self.encoder = encoder
-        self.pair_module = pair_module
         self.decoder = decoder
 
     def forward(self, graph: WebGraph, consumers: torch.Tensor) -> torch.Tensor:
         consumers = consumers.to(graph.device)
         states = self.encoder(graph, consumers)
-        if self.pair_module is not None:
-            states = self.pair_module(graph, states, consumers)
         return self.decoder(graph, states, consumers)
-
-
-def build_m1_reference(node_feature_dim: int, hidden_dim: int = 48, num_layers: int = 3, dropout: float = 0.1) -> QueryLinkPredictor:
-    """M0/M1 architecture (Eq. 1 encoder + Eq. 2 decoder); same parameters as ``M0LinkPredictor``."""
-    return QueryLinkPredictor(
-        QueryMessagePassingEncoder(node_feature_dim, hidden_dim, num_layers, dropout),
-        PairDecoder(hidden_dim, node_feature_dim),
-    )

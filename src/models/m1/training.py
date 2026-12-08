@@ -26,7 +26,7 @@ from src.models.common.training import (
     pretrain,
     score_probabilities,
 )
-from src.models.m0.data import FEATURE_COLUMNS
+from src.models.common.data import FEATURE_COLUMNS
 from src.models.m0.model import M0LinkPredictor
 
 HYPERPARAMETERS = {"hidden_dim": 48, "num_layers": 3, "dropout": 0.1}

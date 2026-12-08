@@ -32,7 +32,7 @@ from torch.nn import functional as F
 from src.models.common.graph import WebGraph
 from src.models.common.layers import DirectedGATLayer, DirectedMeanMessages, QueryLinkPredictor
 from src.models.common.training import TrainingConfig, masked_link_loss
-from src.models.m0.data import FEATURE_COLUMNS, LOG_MASS_INDEX
+from src.models.common.data import FEATURE_COLUMNS, LOG_MASS_INDEX
 
 TRAIT_DIM = len(FEATURE_COLUMNS)
 HEIGHT_FEATURES = 2  # (tau - 1) / 2 and omnivory

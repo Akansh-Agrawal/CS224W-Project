@@ -9,7 +9,7 @@ import numpy as np
 from torch import nn
 
 from src.evaluation import EvaluationCase
-from src.models.m0.data import load_node_features
+from src.models.common.data import load_node_features
 from .training import GraphBuilder, TrainingConfig, WebRecord
 
 

@@ -53,6 +53,11 @@ def variant_name(model_name: str, setting: str, suffix: str) -> str:
 def load_spec(model_key: str) -> ModelSpec:
     if model_key.startswith("m1_train_"):  # M1 pretrained at one Setting 4 level, e.g. m1_train_f05
         return importlib.import_module("src.models.m1.training").level_spec(model_key.removeprefix("m1_train_"))
+    if model_key.endswith("_gat"):  # m1_gat, m2_gat, m5_gat, m6_gat
+        return importlib.import_module("src.models.ablation.gat").SPECS[model_key]
+    if model_key == "ablation":  # variant from CS224W_ABLATION_VARIANT, read now rather than at first import
+        ablation = importlib.import_module("src.models.ablation.training")
+        return ablation.make_spec(ablation.variant_from_env())
     return importlib.import_module(f"src.models.{model_key}.training").SPEC
 
 

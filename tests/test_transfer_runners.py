@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import unittest
+import unittest.mock
 
 from src.models.common.runner import _missing_result_keys, load_spec, result_group, variant_name
 

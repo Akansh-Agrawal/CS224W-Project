@@ -7,7 +7,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from .data import load_node_features
+from src.models.common.data import load_node_features
 from .training import PER_WEB_CONFIG, fit_m0, score_m0
 
 

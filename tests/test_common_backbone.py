@@ -1,4 +1,4 @@
-"""Unit tests for the batched backbone shared by M1, M3, M4, and M5."""
+"""Unit tests for the batched backbone shared by the GNN models."""
 
 from __future__ import annotations
 
@@ -7,10 +7,10 @@ import unittest
 import numpy as np
 import torch
 
-from src.models.common.graph import build_web_graph, shortest_paths, structural_pair_features, trophic_levels
-from src.models.common.layers import build_m1_reference
+from src.models.common.data import FEATURE_COLUMNS
+from src.models.common.graph import build_web_graph, structural_pair_features, trophic_levels
 from src.models.common.training import TrainingConfig, WebRecord, adapt, hide_links, masked_link_loss, pretrain, score_probabilities
-from src.models.m0.data import FEATURE_COLUMNS
+from src.models.m0.model import M0LinkPredictor
 
 
 def toy_web(num_nodes: int = 6, seed: int = 0) -> WebRecord:
@@ -23,7 +23,7 @@ def toy_web(num_nodes: int = 6, seed: int = 0) -> WebRecord:
 
 
 def toy_builder(web, visible, training, rng):
-    return build_web_graph(web.node_features, visible, with_trophic=True, with_paths=True)
+    return build_web_graph(web.node_features, visible, with_trophic=True)
 
 
 class GraphFeatureTests(unittest.TestCase):
@@ -31,14 +31,6 @@ class GraphFeatureTests(unittest.TestCase):
         adjacency = np.zeros((3, 3))
         adjacency[0, 1] = adjacency[1, 2] = 1
         np.testing.assert_allclose(trophic_levels(adjacency), [1.0, 2.0, 3.0], atol=1e-2)
-
-    def test_shortest_paths_follow_direction(self) -> None:
-        adjacency = torch.zeros(3, 3)
-        adjacency[0, 1] = adjacency[1, 2] = 1
-        forward, backward = shortest_paths(adjacency, cap=4)
-        self.assertEqual(int(forward[0, 2]), 2)
-        self.assertEqual(int(forward[2, 0]), 5)
-        self.assertEqual(int(backward[2, 0]), 2)
 
     def test_structural_features_flag_reverse_link(self) -> None:
         adjacency = torch.zeros(3, 3)
@@ -67,7 +59,7 @@ class BatchedModelTests(unittest.TestCase):
         web = toy_web()
         graph = toy_builder(web, web.edges, False, None)
         torch.manual_seed(0)
-        model = build_m1_reference(len(FEATURE_COLUMNS), hidden_dim=8, num_layers=2).eval()
+        model = M0LinkPredictor(len(FEATURE_COLUMNS), hidden_dim=8, num_layers=2).eval()
         with torch.no_grad():
             batched = model(graph, torch.tensor([1, 3]))
             single = torch.cat([model(graph, torch.tensor([1])), model(graph, torch.tensor([3]))])
@@ -76,7 +68,7 @@ class BatchedModelTests(unittest.TestCase):
     def test_pretrain_adapt_and_score(self) -> None:
         webs = [toy_web(seed=seed) for seed in range(3)]
         config = TrainingConfig(steps=4, eval_every=2, adapt_steps=2, batch_consumers=4, adapt_batch_consumers=4)
-        model = build_m1_reference(len(FEATURE_COLUMNS), hidden_dim=8, num_layers=1)
+        model = M0LinkPredictor(len(FEATURE_COLUMNS), hidden_dim=8, num_layers=1)
         validation = [(webs[2], webs[2].edges[:6], webs[2].edges[6:])]
         model, history = pretrain(model, webs[:2], validation, toy_builder, config, seed=1)
         self.assertIsNotNone(history["best_val_ap"])
@@ -88,7 +80,7 @@ class BatchedModelTests(unittest.TestCase):
     def test_adaptation_skipped_without_enough_links(self) -> None:
         web = toy_web()
         web.edges = web.edges[:2]
-        model = build_m1_reference(len(FEATURE_COLUMNS), hidden_dim=8, num_layers=1)
+        model = M0LinkPredictor(len(FEATURE_COLUMNS), hidden_dim=8, num_layers=1)
         adapted = adapt(model, web, toy_builder, TrainingConfig(adapt_steps=3), seed=0)
         for before, after in zip(model.parameters(), adapted.parameters()):
             self.assertTrue(torch.equal(before, after))

@@ -14,7 +14,7 @@ import numpy as np
 import torch
 from scipy.sparse.csgraph import connected_components
 
-from src.models.m0.data import LOG_MASS_INDEX
+from src.models.common.data import LOG_MASS_INDEX
 
 
 # Mean and standard deviation of observed log10 body mass over all 290 webs.
@@ -22,7 +22,6 @@ from src.models.m0.data import LOG_MASS_INDEX
 LOG_MASS_MEAN = -3.27
 LOG_MASS_STD = 2.92
 NUM_PAIR_FEATURES = 8
-PATH_CAP = 4
 _DEVICE = torch.device("cpu")
 
 
@@ -30,10 +29,6 @@ def set_device(name: str) -> torch.device:
     """Device every web graph is moved to (``cpu`` or ``mps``/``cuda`` for large models)."""
     global _DEVICE
     _DEVICE = torch.device(name)
-    return _DEVICE
-
-
-def get_device() -> torch.device:
     return _DEVICE
 
 
@@ -45,7 +40,6 @@ class WebGraph:
     adjacency: torch.Tensor
     edge_index: torch.Tensor  # (2, E) visible links in PyG form: row 0 = prey (source), row 1 = consumer (target)
     trophic_level: torch.Tensor | None = None
-    path_lengths: tuple[torch.Tensor, torch.Tensor] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -110,41 +104,11 @@ def trophic_levels(adjacency: np.ndarray) -> np.ndarray:
     return 1.0 + shifted
 
 
-def omnivory(adjacency: np.ndarray, levels: np.ndarray) -> np.ndarray:
-    """Per consumer: standard deviation of its prey's trophic levels (0 with fewer than two prey)."""
-    adjacency = np.asarray(adjacency) > 0
-    spread = np.zeros(len(adjacency))
-    for consumer in range(len(adjacency)):
-        prey = np.flatnonzero(adjacency[:, consumer])
-        if len(prey) > 1:
-            spread[consumer] = levels[prey].std()
-    return spread
-
-
-def shortest_paths(adjacency: torch.Tensor, cap: int = PATH_CAP) -> tuple[torch.Tensor, torch.Tensor]:
-    """Forward and backward directed path lengths, capped; ``cap + 1`` means unreachable."""
-    outputs = []
-    for matrix in (adjacency, adjacency.T):
-        num_nodes = matrix.shape[0]
-        step = (matrix > 0).float()
-        lengths = torch.full((num_nodes, num_nodes), cap + 1, dtype=torch.long)
-        lengths.fill_diagonal_(0)
-        reached = torch.eye(num_nodes)
-        frontier = torch.eye(num_nodes)
-        for distance in range(1, cap + 1):
-            frontier = ((frontier @ step) > 0).float() * (1 - reached)
-            lengths[frontier > 0] = distance
-            reached = reached + frontier
-        outputs.append(lengths)
-    return outputs[0], outputs[1]
-
-
 def build_web_graph(
     node_features: np.ndarray,
     visible_edges: np.ndarray,
     *,
     with_trophic: bool = False,
-    with_paths: bool = False,
 ) -> WebGraph:
     """Build the tensors one model needs from traits and visible links only."""
     num_nodes = len(node_features)
@@ -153,13 +117,11 @@ def build_web_graph(
     trophic = None
     if with_trophic:
         trophic = torch.tensor(trophic_levels(adjacency_np), dtype=torch.float32)
-    paths = shortest_paths(adjacency) if with_paths else None
     return WebGraph(
         node_features=torch.from_numpy(standardize_features(node_features)),
         adjacency=adjacency,
         edge_index=torch.as_tensor(np.asarray(visible_edges, dtype=np.int64).reshape(-1, 2).T.copy()),
         trophic_level=trophic,
-        path_lengths=paths,
     ).to(_DEVICE)
 
 

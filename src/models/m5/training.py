@@ -18,7 +18,7 @@ from src.models.common.graph import WebGraph, build_web_graph
 from src.models.common.layers import PairDecoder, QueryMessagePassingEncoder
 from src.models.common.spec import ModelSpec
 from src.models.common.training import GraphBuilder, TrainingConfig, WebRecord
-from src.models.m0.data import FEATURE_COLUMNS
+from src.models.common.data import FEATURE_COLUMNS
 
 from .model import B1ResidualPredictor
 

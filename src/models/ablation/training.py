@@ -19,7 +19,7 @@ from src.models.common.graph import WebGraph, build_web_graph
 from src.models.common.layers import PairDecoder, QueryLinkPredictor, QueryMessagePassingEncoder
 from src.models.common.spec import ModelSpec
 from src.models.common.training import GraphBuilder, TrainingConfig, WebRecord
-from src.models.m0.data import FEATURE_COLUMNS
+from src.models.common.data import FEATURE_COLUMNS
 
 
 VARIANTS = {
@@ -78,7 +78,7 @@ class VisibleTrophicPredictor(QueryLinkPredictor):
         return super().forward(dataclasses.replace(graph, node_features=features), consumers)
 
 
-def _variant() -> str:
+def variant_from_env() -> str:
     variant = os.environ.get("CS224W_ABLATION_VARIANT", "m1_no_traits")
     if variant not in VARIANTS:
         raise ValueError(f"unknown ablation variant {variant!r}; choose one of {sorted(VARIANTS)}")
@@ -141,4 +141,4 @@ def make_spec(variant: str) -> ModelSpec:
     )
 
 
-SPEC = make_spec(_variant())
+SPEC = make_spec(variant_from_env())

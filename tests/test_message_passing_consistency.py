@@ -10,7 +10,7 @@ from torch.nn import functional as F
 
 from src.models.common.graph import build_web_graph
 from src.models.common.layers import DirectedEdgeAttention, DirectedMeanMessages
-from src.models.m0.data import FEATURE_COLUMNS
+from src.models.common.data import FEATURE_COLUMNS
 
 
 class DirectedMessagePassingConsistencyTests(unittest.TestCase):
