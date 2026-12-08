@@ -1,16 +1,18 @@
-"""Fold-safe transfer evaluation shared by the M1, M3, M4, M5, and M6 runners.
+"""Fold-safe transfer evaluation shared by M1, M2, M5, M6, their GAT variants and the ablations.
 
 One job is one ``(setting, split seed, fold)``. It pretrains on the fold's
-training webs (early stopping on its validation studies), then scores every
-test web zero-shot and after adaptation on that web's visible links. For
-Setting 2 the same pretrained model is also scored with 0, 5, 20, or 50% of the
-test web's links visible (Setting 4); the candidate set and positives stay the
-canonical ones, as defined by ``src.evaluation``.
+training webs (early stopping on its validation webs), then scores every test
+web zero-shot and after adaptation on that web's visible links. For each
+held-out setting (web, study, eco) the same checkpoint can also be scored with
+only 0, 5, 20 or 50% of the test web's links visible (Setting 4,
+``--visible-levels``). The candidates and positives stay the ones defined by
+``src.evaluation``.
 
 Several runner processes (for example one on the GPU and one on CPU cores) may
 work on the same model at once: each job is claimed through a lock file, so the
 processes share one queue, and every result row is appended under a file lock
-as soon as its web is scored. Re-running a command resumes where it stopped.
+as soon as its web is scored (see ``results_io``). Re-running a command resumes
+where it stopped.
 """
 
 from __future__ import annotations
@@ -53,6 +55,7 @@ def variant_name(model_name: str, setting: str, suffix: str) -> str:
 
 
 def load_spec(model_key: str) -> ModelSpec:
+    """The ModelSpec of a model key: ``src.models.<key>.training.SPEC``, plus a few special keys."""
     if model_key.startswith("m1_train_"):  # M1 pretrained at one Setting 4 level, e.g. m1_train_f05
         return importlib.import_module("src.models.m1.training").level_spec(model_key.removeprefix("m1_train_"))
     if model_key.endswith("_gat"):  # m1_gat, m2_gat, m5_gat, m6_gat
@@ -107,7 +110,7 @@ def parse_args(description: str) -> argparse.Namespace:
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--threads", type=int, default=1, help="torch threads per worker")
     parser.add_argument("--device", default="cpu", help="cpu, mps, or cuda")
-    parser.add_argument("--out", type=Path, required=True, help="e.g. results/m3")
+    parser.add_argument("--out", type=Path, required=True, help="e.g. results/m1")
     parser.add_argument("--tag", default="v1")
     parser.add_argument("--aggregate-only", action="store_true", help="only rebuild the summary tables")
     parser.add_argument(
@@ -135,6 +138,11 @@ def _with_overrides(spec: ModelSpec, steps: int | None, adaptation_steps: int | 
 
 
 def _fingerprint(spec: ModelSpec) -> dict[str, Any]:
+    """What a saved checkpoint must match to be reused: the training config and the hyperparameters.
+
+    Code changes are not detected. After changing a model's layers, use a new
+    ``--tag`` (or move the old checkpoints away) so the runner retrains.
+    """
     return {"config": dataclasses.asdict(spec.config), "hyperparameters": spec.hyperparameters}
 
 
@@ -305,6 +313,11 @@ def run_job(
 
 
 def main(model_key: str, description: str) -> None:
+    """Command line of the GNN transfer scripts: queue the fold jobs, run them, rebuild the tables.
+
+    Used by run_m1/m2/m5/m6_evaluation.py, run_m1_level_evaluation.py, run_gat_ablation.py and
+    run_model_ablation_evaluation.py.
+    """
     args = parse_args(description)
     if args.workers < 1 or args.threads < 1:
         raise ValueError("workers and threads must be positive")
@@ -324,7 +337,7 @@ def main(model_key: str, description: str) -> None:
         "description": spec.description,
         "models": sorted({variant_name(spec.name, setting, suffix) for setting in args.settings for suffix, _ in scored_variants(spec)}),
         "split_source": "data/processed/splits.pkl",
-        "pretraining": "fold training webs only (their 80% pool); early stopping on the fold's validation studies",
+        "pretraining": "fold training webs only (their 80% pool); early stopping on the fold's validation webs",
         "adaptation": "a copy fine-tuned on the test web's visible links only; skipped below min_adapt_links",
         "settings_requested": args.settings,
         "visible_levels_requested": args.visible_levels,

@@ -57,6 +57,7 @@ class TaxonHubLayer(nn.Module):
         genus_ids: torch.Tensor,
         family_ids: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Update the hubs from their species, then the species from their prey, consumers and hubs."""
         # Mean species state of every genus and family hub (PyG scatter), separately for every query.
         genus_mean = scatter(species, genus_ids, dim=1, dim_size=genus.shape[1], reduce="mean")
         family_mean = scatter(species, family_ids, dim=1, dim_size=family.shape[1], reduce="mean")

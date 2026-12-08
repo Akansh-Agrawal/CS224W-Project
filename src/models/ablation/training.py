@@ -3,6 +3,10 @@
 The full M1 and M2 runs are the controls.  Each variant below changes one
 interpretable block while retaining the same split protocol, optimizer, hidden
 size, and target-web adaptation procedure.
+
+The shared runner only receives a model key, so the variant is chosen with the
+environment variable CS224W_ABLATION_VARIANT (set by
+scripts/run_model_ablation_evaluation.py and its Modal wrapper).
 """
 
 from __future__ import annotations

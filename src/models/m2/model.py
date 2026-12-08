@@ -40,6 +40,8 @@ NUM_BASE_LAYERS = 2  # message-passing rounds of the cheap link predictor s^
 
 
 class TrophicPositionLayer(nn.Module):
+    """Computes every species' trophic height and omnivory inside the network (see the module docstring)."""
+
     def __init__(
         self, hidden_dim: int = 32, iterations: int = 5, eps0: float = 0.1, attention: bool = False,
         heads: int = 4, dropout: float = 0.1,
@@ -95,6 +97,7 @@ class TrophicPositionLayer(nn.Module):
         penalty = F.softplus(self.height_penalty)
         heights = torch.ones(num_nodes, device=adjacency.device)
         logits = base
+        # Dense on purpose: the heights use the predicted weight of every pair, not only the visible links.
         for _ in range(self.iterations):
             logits = base - penalty * (heights[None, :] - heights[:, None] - 1.0) ** 2
             weights = (adjacency + mix * (1.0 - adjacency) * torch.sigmoid(logits)) * off_diagonal
@@ -125,6 +128,7 @@ class TrophicLinkPredictor(QueryLinkPredictor):
         self._auxiliary_logits: torch.Tensor | None = None
 
     def with_heights(self, graph: WebGraph) -> WebGraph:
+        """The graph with two extra node features: the learned height and the omnivory of every species."""
         heights, spread, logits = self.trophic(graph)
         self._auxiliary_logits = logits
         features = torch.cat(
@@ -144,6 +148,7 @@ class TrophicLinkPredictor(QueryLinkPredictor):
         targets: np.ndarray,
         config: TrainingConfig,
     ) -> torch.Tensor:
+        """M1's masked-link loss plus the same loss on the trophic layer's own link predictions ``s^``."""
         loss = masked_link_loss(logits, consumers, num_nodes, visible, targets, config.pos_weight)
         index = torch.as_tensor(consumers, dtype=torch.long, device=logits.device)
         auxiliary = self._auxiliary_logits[:, index].T

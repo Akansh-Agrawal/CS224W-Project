@@ -1,7 +1,8 @@
 """GAT ablations: M1, M2, M5 and M6 with attention (PyG ``GATConv``) instead of mean aggregation.
 
-Each spec is the base model's spec with only the encoder changed: the same folds,
-training recipe, pair decoder and adaptation. The runner loads them by model key
+Each spec is the base model's spec with mean aggregation replaced by GATConv
+everywhere (for M2 also inside the trophic layer) and its own model seed; the same
+folds, training recipe, pair decoder and adaptation. The runner loads them by model key
 (``m1_gat``, ``m2_gat``, ``m5_gat``, ``m6_gat``; see scripts/run_gat_ablation.py).
 """
 

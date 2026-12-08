@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Run fold-safe zero-shot (M0) and adapted (M1) M1 transfer evaluations.
+"""Run fold-safe zero-shot and adapted M1 transfer evaluations.
 
-Example (Settings 1-3, plus Setting 4 from the Setting 2 checkpoints)::
+Examples (Settings 1, 1.5, 2 and 3; then Setting 4 with the same checkpoints, which needs
+--retry-incomplete because the job locks of those checkpoints are already done)::
 
-    python scripts/run_m1_evaluation.py --settings study eco same \\
-        --visible-levels f00 f05 f20 f50 --save-scores --out results/m1
+    python scripts/run_m1_evaluation.py --settings same web study eco --out results/m1
+    python scripts/run_m1_evaluation.py --settings study eco \\
+        --visible-levels f00 f05 f20 f50 --retry-incomplete --out results/setting4/m1
 """
 
 from __future__ import annotations

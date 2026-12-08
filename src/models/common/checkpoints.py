@@ -3,8 +3,9 @@
 The first runs used hand-written dense layers. The PyG layers compute the same
 functions, but their weights have new names (``in_linear`` is now the ``lin_l``
 of a ``SAGEConv``, for example). ``upgrade_legacy_state_dict`` renames the old
-weights, so those checkpoints still load. Scores then match the old ones up to
-float32 rounding (about 1e-6).
+weights, so those checkpoints still load. Zero-shot scores then match the old
+ones to about 1e-6; adapted rows can differ by up to about 1e-3 AP, because the
+adaptation steps amplify float32 rounding.
 """
 
 from __future__ import annotations

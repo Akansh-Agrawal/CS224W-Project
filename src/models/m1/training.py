@@ -1,12 +1,11 @@
 """Pretraining across webs and target-web adaptation for M1.
 
 M1 pretrains M0 on the fold's training webs (masked-link steps, one web per
-step drawn by size, early stopping on the validation studies) and adapts a
-copy to each test web with a few gradient steps on its visible links. One run
-reports both. On unseen test webs (Settings 2 and 3) they are ``M1_zero_shot``
-(the zero-shot M0 of the proposal) and ``M1_adapted`` (= M1). In Setting 1 the
-test webs' pools are part of pretraining, so the rows are ``M1_pretrained`` and
-``M1_pretrained_adapted``.
+step drawn by size, early stopping on the validation webs) and adapts a copy to
+each test web with a few gradient steps on its visible links. One run reports
+both. On unseen test webs (Settings 1.5, 2 and 3) the rows are ``M1_zero_shot``
+and ``M1_adapted``. In Setting 1 the test webs' pools are part of pretraining,
+so the rows are ``M1_pretrained`` and ``M1_pretrained_adapted``.
 """
 
 from __future__ import annotations

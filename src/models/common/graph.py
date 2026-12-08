@@ -37,7 +37,15 @@ def set_device(name: str) -> torch.device:
 
 @dataclass
 class WebGraph:
-    """Model inputs for one web with a fixed visible link set."""
+    """Model inputs for one web with a fixed visible link set.
+
+    ``node_features``: ``(n, 18)`` traits, log body mass standardized.
+    ``adjacency``: dense ``(n, n)`` visible links, ``adjacency[prey, consumer] = 1``.
+    ``edge_index``: the same links as a PyG edge list (used by the PyG layers).
+    ``trophic_level``: MacKay heights from the visible links (m2_visible_trophic ablation only);
+    full M2 stores its learned heights here.
+    ``extra``: model-specific inputs, e.g. ``b1_logits`` (M5) or ``genus_ids``/``family_ids`` (M6).
+    """
 
     node_features: torch.Tensor
     adjacency: torch.Tensor
@@ -141,6 +149,8 @@ def pair_inputs(node_features: torch.Tensor, consumers: torch.Tensor) -> torch.T
 
 def structural_pair_features(adjacency: torch.Tensor, consumers: torch.Tensor) -> torch.Tensor:
     """Structural signals ``z(u, v)`` from the visible adjacency, shape ``(B, n, 8)``.
+
+    Dense on purpose: every pair of species gets a value, not only visible links.
 
     0 share of diet-similar consumers of u that eat v
     1 share of v's look-alike resources that u eats

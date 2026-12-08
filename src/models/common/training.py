@@ -25,20 +25,20 @@ from .graph import WebGraph
 class TrainingConfig:
     """Recipe shared by the transfer models (each model overrides only what it changes)."""
 
-    steps: int = 3000
-    batch_consumers: int = 32
-    learning_rate: float = 2e-3
+    steps: int = 3000  # maximum pretraining steps (one web per step)
+    batch_consumers: int = 32  # consumer questions per step
+    learning_rate: float = 2e-3  # AdamW, pretraining
     weight_decay: float = 1e-4
-    warmup_steps: int = 0
-    pos_weight: float = 3.0
-    eval_every: int = 150
-    patience: int = 6
-    adapt_steps: int = 100
+    warmup_steps: int = 0  # linear learning-rate warm-up; 0 = off
+    pos_weight: float = 3.0  # BCE weight of a hidden (positive) link
+    eval_every: int = 150  # steps between two validation scores
+    patience: int = 6  # stop after this many validation scores without a gain
+    adapt_steps: int = 100  # training steps on a test web's own visible links
     adapt_learning_rate: float = 5e-4
     adapt_batch_consumers: int = 32
-    hide_fraction: float = 0.2
-    min_adapt_links: int = 5
-    score_chunk: int = 64
+    hide_fraction: float = 0.2  # share of the known links hidden as targets at each step
+    min_adapt_links: int = 5  # no adaptation below this many visible links
+    score_chunk: int = 64  # consumers scored per forward pass at test time
 
 
 @dataclass
@@ -82,7 +82,11 @@ def masked_link_loss(
     targets: np.ndarray,
     pos_weight: float,
 ) -> torch.Tensor:
-    """Weighted BCE over candidate pairs (not visible, not self) of each consumer."""
+    """Weighted BCE over candidate pairs (not visible, not self) of each consumer.
+
+    Every non-visible pair is scored: the hidden links are the positives and
+    all other pairs are negatives (no negative sampling).
+    """
     labels = torch.zeros(num_nodes, num_nodes)
     labels[targets[:, 0], targets[:, 1]] = 1.0
     mask = torch.ones(num_nodes, num_nodes)
@@ -110,7 +114,7 @@ def training_step(
     """One gradient step on one web with a fresh internal link split.
 
     A model may define ``training_loss(logits, consumers, num_nodes, visible,
-    targets, config)`` to replace the masked BCE (M2's auxiliary term, M7's PU risk).
+    targets, config)`` to replace the masked BCE (e.g. M2's auxiliary term).
     """
     if web.targets is not None:
         visible, targets = web.edges, web.targets
@@ -186,7 +190,7 @@ def pretrain(
     seed: int,
     log: Callable[[str], None] | None = None,
 ) -> tuple[nn.Module, dict[str, Any]]:
-    """Pretrain on fold-training webs; early stopping on validation-study AP.
+    """Pretrain on fold-training webs; early stopping on validation-web AP.
 
     Webs are drawn with probability proportional to their size. Without
     validation webs (Setting 1) the model trains for the full step budget.

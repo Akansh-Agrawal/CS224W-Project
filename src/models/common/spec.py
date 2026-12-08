@@ -30,7 +30,7 @@ class ModelSpec:
     make_context: Callable[[list[EvaluationCase]], Any] = lambda cases: None
     hyperparameters: dict[str, Any] = field(default_factory=dict)
     model_seed: int = 50_000
-    adapts: bool = True  # False: only the zero-shot variant is scored (M5 reads in-sample B1 scores)
+    adapts: bool = True  # False: only the zero-shot variant is scored (M5: its B1 input would need a refit per step)
     fixed_split: bool = False  # True: training webs keep their canonical pool/hidden split as targets
 
 

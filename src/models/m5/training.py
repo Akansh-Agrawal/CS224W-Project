@@ -1,4 +1,16 @@
-"""Fold-safe M5 specification: B1 logits plus a learned graph residual."""
+"""M5 specification: B1's logit plus a learned graph residual.
+
+B1 (a random forest) is fit once on a web's visible links, and its logits are
+cached. M5 therefore trains on each training web's fixed split
+(``fixed_split=True``): B1 is fit on the 80% pool, so its scores for the hidden
+20% are out of sample, and the GNN learns to correct their real errors. Drawing
+a fresh 20% at every step, as M1 does, would need a new B1 fit at every step.
+For the same reason M5 is not adapted (``adapt_steps=0``), and it does not run
+Setting 1, where the training webs' hidden links are the test positives.
+
+B1 logits are cached in memory and on disk under ``results/scores/b1/m5_inputs``,
+one file per (web, split seed, visible links).
+"""
 
 from __future__ import annotations
 

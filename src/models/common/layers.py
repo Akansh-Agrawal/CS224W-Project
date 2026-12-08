@@ -1,9 +1,15 @@
-"""Batched query-conditioned layers shared by the transfer models.
+"""PyG layers, encoders and the pair decoder shared by the GNN models.
 
-Each consumer ``u`` in a batch gets its own copy of the node states with ``u``
-flagged (the labelling trick), so node tensors have shape ``(B, n, d)``. This is
-mathematically the M0 encoder, but one forward pass scores every resource for a
-batch of consumers instead of re-running the network for every pair.
+The models answer one question at a time: "which species does consumer ``u``
+eat?". Each consumer ``u`` in a batch gets its own copy of the node states with
+``u`` flagged by an extra input bit (the labelling trick), so node tensors have
+shape ``(B, n, d)``. Without the flag, the state of a species would be the same
+whatever consumer is asked about, so message passing could not use the
+question. With the flag and 3 layers, species ``v`` can learn, for example, that
+it is eaten by species that share prey with ``u``. One forward pass scores every
+possible prey of a batch of consumers.
+
+Eq. 1 (encoder) and Eq. 2 (pair decoder) are written out in the README.
 """
 
 from __future__ import annotations
@@ -42,12 +48,14 @@ def flagged_input(linear: nn.Linear, node_features: torch.Tensor, consumers: tor
 
 
 class DirectedMeanMessages(nn.Module):
-    """PyG GraphSAGE mean messages for prey-to-consumer and reverse relations.
+    """The two directed mean messages of Eq. 1, each a PyG ``SAGEConv``.
 
-    ``SAGEConv(..., root_weight=False)`` performs only the transformed
-    neighbor mean.  The enclosing layer owns self messages and residuals, so
-    directed relation weights remain separate and self features are counted
-    exactly once.
+    ``prey_to_consumer`` gives every species ``W_prey · mean of the states of its
+    prey``; ``consumer_to_prey`` runs on the flipped edges and gives ``W_cons ·
+    mean of the states of its consumers``. ``root_weight=False`` and
+    ``bias=False`` keep only this neighbour term: the layer that uses them owns
+    the self term and the residual. A species with no neighbours in one
+    direction gets a zero message.
     """
 
     def __init__(self, hidden_dim: int) -> None:
@@ -73,7 +81,13 @@ class DirectedMeanMessages(nn.Module):
 
 
 class DirectedMeanLayer(nn.Module):
-    """Eq. 1 with PyG mean aggregation over separate directed relations."""
+    """One layer of Eq. 1, directed mean message passing.
+
+    ``h <- Dropout(LayerNorm(h + ReLU(W_self h + W_prey mean_prey(h) + W_cons mean_consumers(h))))``
+
+    Prey and consumers get separate weights, because "what v eats" and "what
+    eats v" mean different things.
+    """
 
     def __init__(self, hidden_dim: int, dropout: float = 0.1) -> None:
         super().__init__()
@@ -89,16 +103,12 @@ class DirectedMeanLayer(nn.Module):
 
 
 class DirectedEdgeAttention(nn.Module):
-    """PyG ``GATConv`` applied independently to every query-conditioned graph.
+    """Attention over one direction of the food web: a PyG ``GATConv`` run on every query.
 
-    Query-conditioned encoders keep one node-state matrix per consumer, with
-    shape ``(batch_size, num_nodes, hidden_dim)``.  PyG convolutions operate on
-    a single ``(num_nodes, hidden_dim)`` matrix, so this layer flattens the
-    batch into disconnected graph components and offsets ``edge_index`` for
-    each component.  Consequently no messages can cross between consumers.
-
-    Self messages are handled explicitly by :class:`DirectedGATLayer`; PyG
-    self-loops are disabled here to avoid counting them twice.
+    Each neighbour gets a learned weight instead of the plain mean. With
+    ``concat=True`` and ``hidden_dim // heads`` channels per head, the heads
+    together give back ``hidden_dim`` channels. Self-loops are off, because
+    :class:`DirectedGATLayer` has its own self term.
     """
 
     def __init__(self, hidden_dim: int, heads: int = 4, dropout: float = 0.1) -> None:
@@ -128,7 +138,10 @@ class DirectedEdgeAttention(nn.Module):
 
 
 class DirectedGATLayer(nn.Module):
-    """Mean-layer replacement with separate prey and consumer attention heads."""
+    """Eq. 1 with attention: ``h <- Dropout(LayerNorm(ReLU(W_self h + att_prey(h) + att_cons(h)) + h))``.
+
+    The GAT variants use it instead of :class:`DirectedMeanLayer`.
+    """
 
     def __init__(self, hidden_dim: int, dropout: float = 0.1, heads: int = 4) -> None:
         super().__init__()
@@ -148,7 +161,11 @@ class DirectedGATLayer(nn.Module):
 
 
 class QueryMessagePassingEncoder(nn.Module):
-    """M1 backbone: flagged input layer followed by directed mean message passing."""
+    """Encoder of M0/M1/M2/M5: flag the consumer, then ``num_layers`` directed mean layers.
+
+    Returns ``(B, n, hidden_dim)``: row ``b`` holds the state of every species
+    for the question "what does ``consumers[b]`` eat?".
+    """
 
     def __init__(self, node_feature_dim: int, hidden_dim: int = 48, num_layers: int = 3, dropout: float = 0.1) -> None:
         super().__init__()
@@ -163,7 +180,7 @@ class QueryMessagePassingEncoder(nn.Module):
 
 
 class QueryGATEncoder(nn.Module):
-    """M1 query-flagged encoder using directed, sparse graph attention."""
+    """The same encoder with attention layers (:class:`DirectedGATLayer`); used by the GAT variants."""
 
     def __init__(
         self, node_feature_dim: int, hidden_dim: int = 48, num_layers: int = 3,
@@ -183,7 +200,13 @@ class QueryGATEncoder(nn.Module):
 
 
 class PairDecoder(nn.Module):
-    """Eq. 2: ``s(u, v) = MLP([h_{v|u}, x_u, x_v, log m_v - log m_u, z(u, v)])``."""
+    """Eq. 2: ``s(u, v) = MLP([h_{v|u}, x_u, x_v, log m_v - log m_u, z(u, v)])``, the score of the link ``v -> u``.
+
+    It reads the state of the possible prey ``v``, the traits of both species,
+    their body-mass gap and the 8 pair features ``z(u, v)`` of the visible links
+    (``graph.structural_pair_features``). The ablations can drop all pair
+    features or keep only some of them.
+    """
 
     def __init__(
         self,
