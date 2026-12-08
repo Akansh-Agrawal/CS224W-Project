@@ -58,6 +58,7 @@ from src.evaluation import build_cases, evaluate_case  # noqa: E402
 from src.evaluation.protocol import load_splits, load_web_index  # noqa: E402
 from src.models.common.adapter import make_transfer_scorer  # noqa: E402
 from src.models.common.graph import set_device  # noqa: E402
+from src.models.common.checkpoints import upgrade_legacy_state_dict  # noqa: E402
 from src.models.common.runner import _append_row, _completed_keys, _fingerprint, aggregate, load_spec  # noqa: E402
 from src.models.common.spec import ModelSpec, record_from_case  # noqa: E402
 from src.models.common.training import training_step  # noqa: E402
@@ -188,7 +189,7 @@ def load_checkpoint(spec: ModelSpec, setting: str, fold: int, seed: int) -> torc
     if saved.get("fingerprint") != _fingerprint(spec):
         raise RuntimeError(f"{path} was trained with a different spec than M1")
     model = spec.make_model(None)
-    model.load_state_dict(saved["state_dict"])
+    model.load_state_dict(upgrade_legacy_state_dict(saved["state_dict"], model))
     return model
 
 

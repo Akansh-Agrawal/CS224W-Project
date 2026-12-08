@@ -11,15 +11,25 @@ from __future__ import annotations
 import torch
 from torch import nn
 from torch.nn import functional as F
+from torch_geometric.nn import GATConv, SAGEConv
 
 from .graph import NUM_PAIR_FEATURES, WebGraph, pair_inputs, structural_pair_features
 
 
-def _batched_edge_index(edge_index: torch.Tensor, batch_size: int, num_nodes: int, device: torch.device) -> torch.Tensor:
-    """Repeat an edge list as ``batch_size`` disconnected graph components."""
-    edge_index = edge_index.to(device=device, dtype=torch.long)
-    offsets = torch.arange(batch_size, device=device) * num_nodes
-    return (edge_index.unsqueeze(0) + offsets[:, None, None]).permute(1, 0, 2).reshape(2, -1)
+def _flatten_queries(hidden: torch.Tensor, edge_index: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Turn a batch of consumer queries into one graph that PyG convolutions accept.
+
+    ``hidden`` holds one copy of the node states per query, shape ``(B, n, d)``.
+    PyG convolutions take a 2-D node matrix, so the B copies become B
+    disconnected graphs (the same layout as ``torch_geometric.data.Batch``):
+    node ``v`` of query ``b`` is row ``b * n + v``, and no message crosses
+    between queries.
+    """
+    batch_size, num_nodes, hidden_dim = hidden.shape
+    edge_index = edge_index.to(device=hidden.device, dtype=torch.long)
+    offsets = torch.arange(batch_size, device=hidden.device) * num_nodes
+    batched_edges = (edge_index.unsqueeze(0) + offsets[:, None, None]).permute(1, 0, 2).reshape(2, -1)
+    return hidden.reshape(batch_size * num_nodes, hidden_dim), batched_edges
 
 
 def flagged_input(linear: nn.Linear, node_features: torch.Tensor, consumers: torch.Tensor) -> torch.Tensor:
@@ -42,13 +52,6 @@ class DirectedMeanMessages(nn.Module):
 
     def __init__(self, hidden_dim: int) -> None:
         super().__init__()
-        try:
-            from torch_geometric.nn import SAGEConv
-        except ImportError as error:
-            raise ImportError(
-                "Graph models require PyTorch Geometric. Install project dependencies with "
-                "`pip install -r requirements.txt`."
-            ) from error
         convolution_args = dict(
             aggr="mean",
             normalize=False,
@@ -60,22 +63,13 @@ class DirectedMeanMessages(nn.Module):
 
     def forward(self, graph: WebGraph, hidden: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Return directed prey and consumer messages for batched node states."""
-        try:
-            edge_index = graph.extra["edge_index"]
-        except KeyError as error:
-            raise ValueError("message passing requires visible edge_index in graph.extra") from error
-        batch_size, num_nodes, hidden_dim = hidden.shape
-        if edge_index.numel() == 0:
+        if graph.edge_index.numel() == 0:
             empty = hidden.new_zeros(hidden.shape)
             return empty, empty
-        batched_edges = _batched_edge_index(edge_index, batch_size, num_nodes, hidden.device)
-        flattened_states = hidden.reshape(batch_size * num_nodes, hidden_dim)
-        prey_messages = self.prey_to_consumer(flattened_states, batched_edges)
-        consumer_messages = self.consumer_to_prey(flattened_states, batched_edges.flip(0))
-        return (
-            prey_messages.reshape(batch_size, num_nodes, hidden_dim),
-            consumer_messages.reshape(batch_size, num_nodes, hidden_dim),
-        )
+        nodes, edges = _flatten_queries(hidden, graph.edge_index)  # one node matrix for both directions
+        prey_messages = self.prey_to_consumer(nodes, edges).reshape(hidden.shape)
+        consumer_messages = self.consumer_to_prey(nodes, edges.flip(0)).reshape(hidden.shape)
+        return prey_messages, consumer_messages
 
 
 class DirectedMeanLayer(nn.Module):
@@ -111,13 +105,6 @@ class DirectedEdgeAttention(nn.Module):
         super().__init__()
         if heads < 1 or hidden_dim % heads:
             raise ValueError("hidden_dim must be divisible by a positive number of heads")
-        try:
-            from torch_geometric.nn import GATConv
-        except ImportError as error:
-            raise ImportError(
-                "GAT models require PyTorch Geometric. Install project dependencies with "
-                "`pip install -r requirements.txt`."
-            ) from error
         self.convolution = GATConv(
             hidden_dim,
             hidden_dim // heads,
@@ -132,17 +119,12 @@ class DirectedEdgeAttention(nn.Module):
         """Aggregate directed attention messages for each graph in the batch."""
         # ``edge_index`` encodes prey -> consumer. Flipping it yields the
         # consumer -> prey relation while retaining PyG's source -> target API.
-        edge_index = edge_index.to(device=hidden.device, dtype=torch.long)
         if reverse:
             edge_index = edge_index.flip(0)
         if edge_index.numel() == 0:
             return hidden.new_zeros(hidden.shape)
-
-        batch_size, num_nodes, hidden_dim = hidden.shape
-        batched_edge_index = _batched_edge_index(edge_index, batch_size, num_nodes, hidden.device)
-        flattened_states = hidden.reshape(batch_size * num_nodes, hidden_dim)
-        attended_states = self.convolution(flattened_states, batched_edge_index)
-        return attended_states.reshape(batch_size, num_nodes, hidden_dim)
+        nodes, edges = _flatten_queries(hidden, edge_index)
+        return self.convolution(nodes, edges).reshape(hidden.shape)
 
 
 class DirectedGATLayer(nn.Module):
@@ -157,14 +139,10 @@ class DirectedGATLayer(nn.Module):
         self.dropout = nn.Dropout(dropout)
 
     def forward(self, graph: WebGraph, hidden: torch.Tensor) -> torch.Tensor:
-        try:
-            edge_index = graph.extra["edge_index"]
-        except KeyError as error:
-            raise ValueError("GAT requires visible edge_index in graph.extra") from error
         update = (
             self.self_linear(hidden)
-            + self.prey_attention(hidden, edge_index)
-            + self.consumer_attention(hidden, edge_index, reverse=True)
+            + self.prey_attention(hidden, graph.edge_index)
+            + self.consumer_attention(hidden, graph.edge_index, reverse=True)
         )
         return self.dropout(self.norm(F.relu(update) + hidden))
 

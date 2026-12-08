@@ -43,8 +43,7 @@ class WebGraph:
 
     node_features: torch.Tensor
     adjacency: torch.Tensor
-    in_mean: torch.Tensor
-    out_mean: torch.Tensor
+    edge_index: torch.Tensor  # (2, E) visible links in PyG form: row 0 = prey (source), row 1 = consumer (target)
     trophic_level: torch.Tensor | None = None
     path_lengths: tuple[torch.Tensor, torch.Tensor] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
@@ -140,15 +139,6 @@ def shortest_paths(adjacency: torch.Tensor, cap: int = PATH_CAP) -> tuple[torch.
     return outputs[0], outputs[1]
 
 
-def _mean_operators(adjacency: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """Row-normalized operators: ``in_mean @ h`` averages prey, ``out_mean @ h`` consumers."""
-    prey_of = adjacency.T
-    consumers_of = adjacency
-    in_mean = prey_of / prey_of.sum(1, keepdim=True).clamp_min(1.0)
-    out_mean = consumers_of / consumers_of.sum(1, keepdim=True).clamp_min(1.0)
-    return in_mean, out_mean
-
-
 def build_web_graph(
     node_features: np.ndarray,
     visible_edges: np.ndarray,
@@ -160,7 +150,6 @@ def build_web_graph(
     num_nodes = len(node_features)
     adjacency_np = dense_adjacency(num_nodes, visible_edges)
     adjacency = torch.from_numpy(adjacency_np)
-    in_mean, out_mean = _mean_operators(adjacency)
     trophic = None
     if with_trophic:
         trophic = torch.tensor(trophic_levels(adjacency_np), dtype=torch.float32)
@@ -168,15 +157,9 @@ def build_web_graph(
     return WebGraph(
         node_features=torch.from_numpy(standardize_features(node_features)),
         adjacency=adjacency,
-        in_mean=in_mean,
-        out_mean=out_mean,
+        edge_index=torch.as_tensor(np.asarray(visible_edges, dtype=np.int64).reshape(-1, 2).T.copy()),
         trophic_level=trophic,
         path_lengths=paths,
-        extra={
-            "edge_index": torch.as_tensor(
-                np.asarray(visible_edges, dtype=np.int64).reshape(-1, 2).T.copy(), dtype=torch.long
-            )
-        },
     ).to(_DEVICE)
 
 

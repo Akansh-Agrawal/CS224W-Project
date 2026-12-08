@@ -35,6 +35,7 @@ from src.evaluation import build_cases, evaluate_case, save_results
 from src.evaluation.protocol import REPO_ROOT, load_splits
 from src.evaluation.scores import save_scores, score_path
 from .adapter import make_transfer_scorer
+from .checkpoints import upgrade_legacy_state_dict
 from .graph import set_device
 from .spec import ModelSpec, record_from_case
 from .training import pretrain
@@ -285,7 +286,7 @@ def run_job(
             fingerprint["context"] = _context_fingerprint(context)
         saved = torch.load(path, weights_only=False, map_location="cpu") if path.exists() else None
         if saved is not None and saved["fingerprint"] == fingerprint:
-            model.load_state_dict(saved["state_dict"])
+            model.load_state_dict(upgrade_legacy_state_dict(saved["state_dict"], model))
             history = saved["history"]
         else:
             training_webs = [record_from_case(case, fixed_split=spec.fixed_split) for case in train_cases]
