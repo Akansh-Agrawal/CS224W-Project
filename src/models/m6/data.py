@@ -41,12 +41,12 @@ def _make_vocabulary(labels: list[str]) -> dict[str, int]:
 
 
 @functools.lru_cache(maxsize=1)
-def _node_taxonomy() -> dict[tuple[int, str], tuple[tuple[str, ...], tuple[str, ...]]]:
-    """Return ``(genus labels, family labels)`` indexed by ``(web id, name)``."""
+def _node_taxonomy() -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
+    """Return ``(genus labels, family labels)`` for every web, keyed by web name, in node-ID order."""
     node_ids = pd.read_csv(NODE_IDS_PATH, header=0, names=["row", "web", "taxon", "id"])
     ranks_frame = pd.read_csv(TAXON_RANKS_PATH, header=0, names=["taxon", "rank"])
     ranks = dict(zip(ranks_frame["taxon"], ranks_frame["rank"]))
-    output: dict[tuple[int, str], tuple[tuple[str, ...], tuple[str, ...]]] = {}
+    output: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
     for web_name, group in node_ids.groupby("web", sort=False):
         group = group.sort_values("id")
         if not np.array_equal(group.id.to_numpy(), np.arange(len(group))):
@@ -59,9 +59,7 @@ def _node_taxonomy() -> dict[tuple[int, str], tuple[tuple[str, ...], tuple[str, 
             first_token = taxon.split(maxsplit=1)[0].casefold() if taxon else ""
             genus.append(f"genus:{first_token}" if rank in {"species", "genus"} and first_token else UNK)
             family.append(f"family:{taxon.casefold()}" if rank == "family+" and taxon else UNK)
-        # The numeric ID is encoded in every input folder name.  Resolve it
-        # from node IDs only after the web-name mapping is supplied below.
-        output[(web_name, "pending")] = (tuple(genus), tuple(family))
+        output[web_name] = (tuple(genus), tuple(family))
     return output
 
 
@@ -79,7 +77,7 @@ def labels_for_web(web_id: int, web_name: str) -> tuple[tuple[str, ...], tuple[s
     if expected_id != web_id:
         raise ValueError(f"taxonomy metadata mismatch for web {web_id}: {web_name!r}")
     try:
-        return _node_taxonomy()[(web_name, "pending")]
+        return _node_taxonomy()[web_name]
     except KeyError as error:
         raise KeyError(f"taxonomy labels not found for web {web_id}: {web_name!r}") from error
 

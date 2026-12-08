@@ -22,7 +22,7 @@ PER_WEB_CONFIG = TrainingConfig(steps=1000, eval_every=50, patience=4)
 MIN_VISIBLE_LINKS = 10
 
 
-def _build_graph(web: WebRecord, visible: np.ndarray, training: bool, rng: np.random.Generator | None) -> WebGraph:
+def _build_graph(web: WebRecord, visible: np.ndarray) -> WebGraph:
     return build_web_graph(web.node_features, visible)
 
 

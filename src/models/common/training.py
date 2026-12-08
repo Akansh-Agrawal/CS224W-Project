@@ -58,8 +58,8 @@ class WebRecord:
         return len(self.node_features)
 
 
-# (web, visible links, training?, rng) -> model inputs
-GraphBuilder = Callable[[WebRecord, np.ndarray, bool, "np.random.Generator | None"], WebGraph]
+# (web, the links the model may see) -> model inputs
+GraphBuilder = Callable[[WebRecord, np.ndarray], WebGraph]
 
 
 def hide_links(
@@ -118,7 +118,7 @@ def training_step(
         visible, targets = hide_links(web.edges, config.hide_fraction, rng)
     if len(targets) == 0:
         return float("nan")
-    graph = build_graph(web, visible, True, rng)
+    graph = build_graph(web, visible)
     num_nodes = graph.num_nodes
 
     # Half the batch is consumers with a target link, the rest uniform.
@@ -171,7 +171,7 @@ def validation_ap(
     scores = []
     for web, visible, hidden in validation:
         candidates, labels = candidate_labels(web.num_nodes, visible, hidden)
-        graph = build_graph(web, visible, False, None)
+        graph = build_graph(web, visible)
         scores.append(web_metrics(score_logits(model, graph, chunk), candidates, labels)["ap"])
     return float(np.mean(scores)) if scores else float("nan")
 

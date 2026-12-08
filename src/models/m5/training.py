@@ -137,7 +137,7 @@ def _b1_logit_matrix(web: WebRecord, visible: np.ndarray) -> np.ndarray:
 
 
 def graph_builder(context: Any = None) -> GraphBuilder:
-    def build(web: WebRecord, visible: np.ndarray, training: bool, rng: np.random.Generator | None) -> WebGraph:
+    def build(web: WebRecord, visible: np.ndarray) -> WebGraph:
         graph = build_web_graph(web.node_features, visible)
         graph.extra["b1_logits"] = torch.as_tensor(_b1_logit_matrix(web, visible), device=graph.device)
         return graph

@@ -9,16 +9,16 @@ from __future__ import annotations
 
 import dataclasses
 import os
-from typing import Any
 
 import numpy as np
 import torch
 from torch import nn
 
-from src.models.common.graph import WebGraph, build_web_graph
+from src.models.common.graph import DEGREE_AND_REVERSE_FEATURES, DIET_OVERLAP_FEATURES, WebGraph, build_web_graph
 from src.models.common.layers import PairDecoder, QueryLinkPredictor, QueryMessagePassingEncoder
 from src.models.common.spec import ModelSpec
 from src.models.common.training import GraphBuilder, TrainingConfig, WebRecord
+from src.models.m2.model import HEIGHT_FEATURES
 from src.models.common.data import FEATURE_COLUMNS
 
 
@@ -61,6 +61,7 @@ VARIANTS = {
 }
 
 HYPERPARAMETERS = {"hidden_dim": 48, "num_layers": 3, "dropout": 0.1}
+NUM_MASS_COLUMNS = 2  # FEATURE_COLUMNS[:2] = log_mass, mass_missing; the rest are metabolic and movement types
 CONFIG = TrainingConfig()
 
 
@@ -90,16 +91,16 @@ def build_model(variant: str) -> nn.Module:
     hidden = HYPERPARAMETERS["hidden_dim"]
     dropout = HYPERPARAMETERS["dropout"]
     if variant == "m2_visible_trophic":
-        trophic_dim = node_dim + 2
+        trophic_dim = node_dim + HEIGHT_FEATURES
         return VisibleTrophicPredictor(
             QueryMessagePassingEncoder(trophic_dim, hidden, HYPERPARAMETERS["num_layers"], dropout),
             PairDecoder(hidden, trophic_dim),
         )
     structural_indices = None
     if variant == "m1_no_similarity_features":
-        structural_indices = (2, 3, 4, 5, 6)  # reverse link and four degree features
+        structural_indices = DEGREE_AND_REVERSE_FEATURES
     elif variant == "m1_no_degree_reverse_features":
-        structural_indices = (0, 1, 7)  # diet/resource similarity and the two-step feature
+        structural_indices = DIET_OVERLAP_FEATURES
     return QueryLinkPredictor(
         QueryMessagePassingEncoder(node_dim, hidden, HYPERPARAMETERS["num_layers"], dropout),
         PairDecoder(
@@ -112,14 +113,14 @@ def build_model(variant: str) -> nn.Module:
 
 
 def graph_builder(variant: str) -> GraphBuilder:
-    def build(web: WebRecord, visible: np.ndarray, training: bool, rng: np.random.Generator | None) -> WebGraph:
+    def build(web: WebRecord, visible: np.ndarray) -> WebGraph:
         graph = build_web_graph(web.node_features, visible, with_trophic=variant == "m2_visible_trophic")
         if variant in {"m1_no_traits", "m1_mass_only", "m1_functional_traits_only"}:
             features = torch.zeros_like(graph.node_features)
             if variant == "m1_mass_only":
-                features[:, :2] = graph.node_features[:, :2]
+                features[:, :NUM_MASS_COLUMNS] = graph.node_features[:, :NUM_MASS_COLUMNS]
             elif variant == "m1_functional_traits_only":
-                features[:, 2:] = graph.node_features[:, 2:]
+                features[:, NUM_MASS_COLUMNS:] = graph.node_features[:, NUM_MASS_COLUMNS:]
             graph = dataclasses.replace(graph, node_features=features)
         return graph
 

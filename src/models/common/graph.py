@@ -22,6 +22,9 @@ from src.models.common.data import LOG_MASS_INDEX
 LOG_MASS_MEAN = -3.27
 LOG_MASS_STD = 2.92
 NUM_PAIR_FEATURES = 8
+# Column groups of the pair features z(u, v) (numbered in structural_pair_features below).
+DIET_OVERLAP_FEATURES = (0, 1, 7)  # f0, f1 and the two-step count f7
+DEGREE_AND_REVERSE_FEATURES = (2, 3, 4, 5, 6)  # reverse link f2 and the four log degrees
 _DEVICE = torch.device("cpu")
 
 

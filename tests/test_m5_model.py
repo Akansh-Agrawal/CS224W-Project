@@ -42,7 +42,7 @@ class M5ModelTests(unittest.TestCase):
             patch("src.models.m5.training._metadata_by_web_id", return_value={999: {"num_nodes": web.num_nodes}}),
             patch("src.models.m5.training._B1_CACHE", side_effect=lambda key, metadata: expected),
         ):
-            graph = graph_builder()(record, web.edges, training=False, rng=None)
+            graph = graph_builder()(record, web.edges)
         self.assertTrue(torch.equal(graph.extra["b1_logits"], torch.as_tensor(expected)))
 
     def test_b1_logits_are_reused_from_disk_after_memory_cache_is_cleared(self) -> None:

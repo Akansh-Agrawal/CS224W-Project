@@ -59,7 +59,8 @@ from src.evaluation.protocol import load_splits, load_web_index  # noqa: E402
 from src.models.common.adapter import make_transfer_scorer  # noqa: E402
 from src.models.common.graph import set_device  # noqa: E402
 from src.models.common.checkpoints import upgrade_legacy_state_dict  # noqa: E402
-from src.models.common.runner import _append_row, _completed_keys, _fingerprint, aggregate, load_spec  # noqa: E402
+from src.models.common.results_io import aggregate, append_row, completed_keys  # noqa: E402
+from src.models.common.runner import _fingerprint, load_spec  # noqa: E402
 from src.models.common.spec import ModelSpec, record_from_case  # noqa: E402
 from src.models.common.training import training_step  # noqa: E402
 
@@ -210,7 +211,7 @@ def train(spec: ModelSpec, model: torch.nn.Module, webs: list, learning_rate: fl
 
 def run_job(job: Job, out_root: Path, tag: str) -> dict:
     """Load or train one job's model and score it on E, zero-shot and adapted."""
-    missing = row_keys(job) - _completed_keys(out_root, tag)
+    missing = row_keys(job) - completed_keys(out_root, tag)
     if not missing:
         return {"job": str(job), "rows": 0}
     torch.set_num_threads(1)
@@ -244,7 +245,7 @@ def run_job(job: Job, out_root: Path, tag: str) -> dict:
                 row = evaluate_case(f"{stem}_{variant}", cases[web_id], scorer)
                 row.update(group=job.group, group_label=group_label(job.group), k=job.k, eval_set_size=len(eval_ids))
                 row.update(arm=stem.rsplit("_k", 1)[0], variant=variant, train_steps=steps)
-                _append_row(out_root, tag, row)
+                append_row(out_root, tag, row)
                 rows += 1
     seconds = round(time.time() - started, 1)
     return {"job": str(job), "rows": rows, "train_seconds": round(train_seconds, 1), "seconds": seconds}
@@ -339,7 +340,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     if not args.aggregate_only:
-        done = _completed_keys(args.out, args.tag)
+        done = completed_keys(args.out, args.tag)
         jobs = [
             Job(group, seed, arm, k)
             for group in args.groups

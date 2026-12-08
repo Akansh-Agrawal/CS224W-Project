@@ -15,7 +15,6 @@ from typing import Any, Callable
 
 import networkx as nx
 import numpy as np
-import pandas as pd
 
 from .upstream import OLP
 

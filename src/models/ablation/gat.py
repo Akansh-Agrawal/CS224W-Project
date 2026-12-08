@@ -41,7 +41,7 @@ def build_m2_gat(context=None) -> TrophicLinkPredictor:
     return TrophicLinkPredictor(
         QueryGATEncoder(node_dim, hp["hidden_dim"], hp["num_layers"], hp["dropout"], hp["attention_heads"]),
         PairDecoder(hp["hidden_dim"], node_dim),
-        TrophicPositionLayer(hp["trophic_hidden_dim"], hp["trophic_iterations"], attention=True),
+        TrophicPositionLayer(hp["trophic_hidden_dim"], hp["trophic_iterations"], attention=True, heads=hp["attention_heads"]),
         hp["auxiliary_weight"],
     )
 

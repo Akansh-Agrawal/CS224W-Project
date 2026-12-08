@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from scripts.run_b1_evaluation import MODEL_NAME, run_case
+from scripts.run_b1_evaluation import MODEL_NAME
 from src.evaluation import build_cases
 
 

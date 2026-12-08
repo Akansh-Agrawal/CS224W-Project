@@ -38,7 +38,7 @@ def build_m1(context: Any = None) -> M0LinkPredictor:
 
 
 def graph_builder(context: Any = None) -> GraphBuilder:
-    def build(web: WebRecord, visible: np.ndarray, training: bool, rng: np.random.Generator | None) -> WebGraph:
+    def build(web: WebRecord, visible: np.ndarray) -> WebGraph:
         return build_web_graph(web.node_features, visible)
 
     return build

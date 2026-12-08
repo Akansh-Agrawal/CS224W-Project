@@ -22,7 +22,7 @@ def toy_web(num_nodes: int = 6, seed: int = 0) -> WebRecord:
     return WebRecord(web_id=seed, web_name=f"toy{seed}", node_features=features, edges=edges)
 
 
-def toy_builder(web, visible, training, rng):
+def toy_builder(web, visible):
     return build_web_graph(web.node_features, visible, with_trophic=True)
 
 
@@ -57,7 +57,7 @@ class GraphFeatureTests(unittest.TestCase):
 class BatchedModelTests(unittest.TestCase):
     def test_batched_scores_match_single_consumer_scores(self) -> None:
         web = toy_web()
-        graph = toy_builder(web, web.edges, False, None)
+        graph = toy_builder(web, web.edges)
         torch.manual_seed(0)
         model = M0LinkPredictor(len(FEATURE_COLUMNS), hidden_dim=8, num_layers=2).eval()
         with torch.no_grad():
@@ -73,7 +73,7 @@ class BatchedModelTests(unittest.TestCase):
         model, history = pretrain(model, webs[:2], validation, toy_builder, config, seed=1)
         self.assertIsNotNone(history["best_val_ap"])
         adapted = adapt(model, webs[2], toy_builder, config, seed=2)
-        scores = score_probabilities(adapted, toy_builder(webs[2], webs[2].edges, False, None))
+        scores = score_probabilities(adapted, toy_builder(webs[2], webs[2].edges))
         self.assertEqual(scores.shape, (6, 6))
         self.assertTrue(np.isfinite(scores).all())
 

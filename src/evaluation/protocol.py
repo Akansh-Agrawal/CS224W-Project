@@ -413,7 +413,7 @@ def audit_splits() -> dict[str, int]:
 
                 if setting == "eco":
                     test_ecosystems = {by_id[web_id]["ecosystem"] for web_id in test}
-                    assert len(test_ecosystems) == 1, f"eco fold has multiple test ecosystems"
+                    assert len(test_ecosystems) == 1, f"eco, seed={seed}, fold={fold_id}: multiple test ecosystems"
                 fold_checks += 1
 
     # Setting 1.5 (held-out web): webs never on two sides, and every web is a test web exactly once per seed.

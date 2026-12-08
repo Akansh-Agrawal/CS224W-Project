@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
 
 import numpy as np
 
@@ -37,7 +36,7 @@ def build_m6(context: TaxonContext) -> TaxonHubLinkPredictor:
 
 
 def graph_builder(context: TaxonContext) -> GraphBuilder:
-    def build(web: WebRecord, visible: np.ndarray, training: bool, rng: np.random.Generator | None) -> WebGraph:
+    def build(web: WebRecord, visible: np.ndarray) -> WebGraph:
         graph = build_web_graph(web.node_features, visible)
         genus, family = taxon_ids(web.web_id, web.web_name, context)
         graph.extra["genus_ids"] = genus.to(graph.device)

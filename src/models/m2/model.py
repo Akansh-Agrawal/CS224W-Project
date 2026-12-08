@@ -36,20 +36,26 @@ from src.models.common.data import FEATURE_COLUMNS, LOG_MASS_INDEX
 
 TRAIT_DIM = len(FEATURE_COLUMNS)
 HEIGHT_FEATURES = 2  # (tau - 1) / 2 and omnivory
+NUM_BASE_LAYERS = 2  # message-passing rounds of the cheap link predictor s^
 
 
 class TrophicPositionLayer(nn.Module):
-    def __init__(self, hidden_dim: int = 32, iterations: int = 5, eps0: float = 0.1, attention: bool = False) -> None:
+    def __init__(
+        self, hidden_dim: int = 32, iterations: int = 5, eps0: float = 0.1, attention: bool = False,
+        heads: int = 4, dropout: float = 0.1,
+    ) -> None:
         super().__init__()
         self.iterations, self.eps0 = iterations, eps0
         self.attention = attention
         self.input = nn.Linear(TRAIT_DIM, hidden_dim)
         if attention:
-            self.gat_layers = nn.ModuleList(DirectedGATLayer(hidden_dim, 0.1, 4) for _ in range(2))
+            self.gat_layers = nn.ModuleList(
+                DirectedGATLayer(hidden_dim, dropout=dropout, heads=heads) for _ in range(NUM_BASE_LAYERS)
+            )
         else:
-            self.self_linear = nn.ModuleList(nn.Linear(hidden_dim, hidden_dim) for _ in range(2))
-            self.message_layers = nn.ModuleList(DirectedMeanMessages(hidden_dim) for _ in range(2))
-            self.norms = nn.ModuleList(nn.LayerNorm(hidden_dim) for _ in range(2))
+            self.self_linear = nn.ModuleList(nn.Linear(hidden_dim, hidden_dim) for _ in range(NUM_BASE_LAYERS))
+            self.message_layers = nn.ModuleList(DirectedMeanMessages(hidden_dim) for _ in range(NUM_BASE_LAYERS))
+            self.norms = nn.ModuleList(nn.LayerNorm(hidden_dim) for _ in range(NUM_BASE_LAYERS))
         self.prey_projection = nn.Linear(hidden_dim, hidden_dim, bias=False)
         self.consumer_projection = nn.Linear(hidden_dim, hidden_dim, bias=False)
         self.bias = nn.Parameter(torch.tensor(-3.0))
@@ -66,14 +72,14 @@ class TrophicPositionLayer(nn.Module):
                 states = layer(graph, states)
             states = states[0]
         else:
-            for layer in range(2):
-                prey_messages, consumer_messages = self.message_layers[layer](graph, states[None])
+            for index in range(NUM_BASE_LAYERS):
+                prey_messages, consumer_messages = self.message_layers[index](graph, states[None])
                 update = (
-                    self.self_linear[layer](states)
+                    self.self_linear[index](states)
                     + prey_messages[0]
                     + consumer_messages[0]
                 )
-                states = self.norms[layer](states + F.relu(update))
+                states = self.norms[index](states + F.relu(update))
         logits = self.prey_projection(states) @ self.consumer_projection(states).T / math.sqrt(states.shape[1])
         mass = traits[:, LOG_MASS_INDEX]
         ratio = mass[:, None] - mass[None, :]
@@ -141,6 +147,7 @@ class TrophicLinkPredictor(QueryLinkPredictor):
         loss = masked_link_loss(logits, consumers, num_nodes, visible, targets, config.pos_weight)
         index = torch.as_tensor(consumers, dtype=torch.long, device=logits.device)
         auxiliary = self._auxiliary_logits[:, index].T
+        self._auxiliary_logits = None  # used once; keeping it would break copy.deepcopy(model) in adapt()
         return loss + self.auxiliary_weight * masked_link_loss(
             auxiliary, consumers, num_nodes, visible, targets, config.pos_weight
         )

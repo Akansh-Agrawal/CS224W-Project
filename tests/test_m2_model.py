@@ -46,7 +46,7 @@ class M2ModelTests(unittest.TestCase):
         build = graph_builder()
         pretrained, _ = pretrain(build_m2(), webs[:2], validation, build, config, seed=3)
         adapted = adapt(pretrained, webs[2], build, config, seed=3)
-        scores = score_probabilities(adapted, build(webs[2], webs[2].edges, False, None))
+        scores = score_probabilities(adapted, build(webs[2], webs[2].edges))
         self.assertEqual(scores.shape, (webs[2].num_nodes, webs[2].num_nodes))
         self.assertTrue(np.isfinite(scores).all())
 
