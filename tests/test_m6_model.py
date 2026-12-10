@@ -7,7 +7,7 @@ import unittest
 import torch
 
 from src.models.common.graph import build_web_graph
-from src.models.m6.data import TaxonContext, labels_for_web, taxon_ids
+from src.models.m6.data import TaxonContext, taxon_ids
 from src.models.m6.training import SPEC, build_m6
 from tests.test_common_backbone import toy_web
 

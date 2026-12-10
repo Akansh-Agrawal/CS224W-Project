@@ -46,7 +46,9 @@ def parse_args() -> argparse.Namespace:
     selection.add_argument("--all-webs", action="store_true")
     parser.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     parser.add_argument("--workers", type=int, default=1)
-    parser.add_argument("--visible-level", choices=("f05", "f20", "f50"), help="Setting 4 view (default: the 80%% pool)")
+    parser.add_argument(
+        "--visible-level", choices=("f05", "f20", "f50"), help="Setting 4 view (default: the 80%% pool)"
+    )
     parser.add_argument("--out", type=Path, required=True)
     return parser.parse_args()
 
@@ -89,7 +91,9 @@ def main() -> None:
         "model": MODEL_NAME,
         "settings": sorted(set(previous_settings) | {setting}),  # one folder may hold several visible levels
         "split_source": "data/processed/splits.pkl",
-        "visible_graph": "the given share of all links (few_*)" if args.visible_level else "pool (80% of each web's real links)",
+        "visible_graph": (
+            "the given share of all links (few_*)" if args.visible_level else "pool (80% of each web's real links)"
+        ),
         "final_positives": "hidden (remaining 20%; evaluator-only)",
         "seeds": args.seeds,
         "requested_web_ids": requested_ids or "all",
@@ -98,6 +102,12 @@ def main() -> None:
     config_path.write_text(json.dumps(config, indent=2))
 
     print(f"B1 cases: {len(all_cases)} total, {len(pending)} pending, {len(completed)} already complete")
+    failures = _run_pending(args, pending, setting, metrics_path)
+    _finish(failures, metrics_path, output_dir, previous)
+
+
+def _run_pending(args: argparse.Namespace, pending: list, setting: str, metrics_path: Path) -> list[dict]:
+    """Run the pending cases in worker processes and append each finished row at once; returns the failures."""
     failures = []
 
     with ProcessPoolExecutor(max_workers=args.workers) as executor:
@@ -126,7 +136,11 @@ def main() -> None:
                     {"web_id": case.web_id, "split_seed": case.seed, "error": repr(error)}
                 )
                 print(f"FAILED web={case.web_id} seed={case.seed}: {error}", file=sys.stderr)
+    return failures
 
+
+def _finish(failures: list[dict], metrics_path: Path, output_dir: Path, previous: pd.DataFrame) -> None:
+    """Write failures.csv, rebuild the summary tables, and stop with an error if any case failed."""
     if failures:
         pd.DataFrame(failures).to_csv(output_dir / "failures.csv", index=False)
 

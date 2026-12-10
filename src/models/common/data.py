@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import numpy as np
 
+from src.evaluation.protocol import INPUT_ROOT as DATA_ROOT
 
-DATA_ROOT = (
-    Path(__file__).resolve().parents[3]
-    / "data/raw_zenodo/lucyvk-food_web_link_prediction-cc2c5e7"
-    / "Real_Networks/Input_Data_Disaggregated_Lifestage"
-)
+
 
 FEATURE_COLUMNS = (
     "log_mass",

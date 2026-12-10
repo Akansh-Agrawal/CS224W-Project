@@ -12,7 +12,7 @@ The unmodified official Python reference files are stored in `upstream/`:
 
 Source: <https://github.com/muhanzhang/SEAL/tree/master/Python>
 
-The original reference depends on an older external DGCNN implementation and does not use this project's fixed splits or shared evaluator. It is retained for attribution and method reference only. Project-native B2 code will be added outside `upstream/` and will use `src.evaluation`.
+The original reference depends on an older external DGCNN implementation and does not use this project's fixed splits or shared evaluator. It is retained for attribution and method reference only. Our own B2 code is outside `upstream/` and is evaluated with `src.evaluation`.
 
 ## Project-native components
 
@@ -22,7 +22,8 @@ The original reference depends on an older external DGCNN implementation and doe
 These components do not receive hidden test-link labels.
 
 - `training.py`: creates internal positive examples from visible links, samples noisy unknown negatives, and fits the local directed subgraph GNN in `model.py`.
-- `model.py`: directed message-passing subgraph classifier.
+- `model.py`: directed message-passing subgraph classifier (PyG `SimpleConv` mean messages and `global_mean_pool`).
+- `adapter.py`: scorer for the shared evaluator; it tunes the number of hops and the hidden size on visible links only.
 
 ## Reference
 

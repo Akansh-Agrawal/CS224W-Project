@@ -3,23 +3,27 @@
 The full M1 and M2 runs are the controls.  Each variant below changes one
 interpretable block while retaining the same split protocol, optimizer, hidden
 size, and target-web adaptation procedure.
+
+The shared runner only receives a model key, so the variant is chosen with the
+environment variable CS224W_ABLATION_VARIANT (set by
+scripts/run_model_ablation_evaluation.py and its Modal wrapper).
 """
 
 from __future__ import annotations
 
 import dataclasses
 import os
-from typing import Any
 
 import numpy as np
 import torch
 from torch import nn
 
-from src.models.common.graph import WebGraph, build_web_graph
+from src.models.common.graph import DEGREE_AND_REVERSE_FEATURES, DIET_OVERLAP_FEATURES, WebGraph, build_web_graph
 from src.models.common.layers import PairDecoder, QueryLinkPredictor, QueryMessagePassingEncoder
 from src.models.common.spec import ModelSpec
 from src.models.common.training import GraphBuilder, TrainingConfig, WebRecord
-from src.models.m0.data import FEATURE_COLUMNS
+from src.models.m2.model import HEIGHT_FEATURES
+from src.models.common.data import FEATURE_COLUMNS
 
 
 VARIANTS = {
@@ -35,7 +39,8 @@ VARIANTS = {
     },
     "m1_functional_traits_only": {
         "name": "M1_functional_traits_only",
-        "description": "M1 retaining metabolic and movement traits but removing body mass and its missingness indicator",
+        "description": "M1 retaining metabolic and movement traits but removing body mass and its "
+        "missingness indicator",
         "seed": 155_000,
     },
     "m1_no_pair_features": {
@@ -61,6 +66,7 @@ VARIANTS = {
 }
 
 HYPERPARAMETERS = {"hidden_dim": 48, "num_layers": 3, "dropout": 0.1}
+NUM_MASS_COLUMNS = 2  # FEATURE_COLUMNS[:2] = log_mass, mass_missing; the rest are metabolic and movement types
 CONFIG = TrainingConfig()
 
 
@@ -78,7 +84,8 @@ class VisibleTrophicPredictor(QueryLinkPredictor):
         return super().forward(dataclasses.replace(graph, node_features=features), consumers)
 
 
-def _variant() -> str:
+def variant_from_env() -> str:
+    """The variant named by CS224W_ABLATION_VARIANT (default m1_no_traits)."""
     variant = os.environ.get("CS224W_ABLATION_VARIANT", "m1_no_traits")
     if variant not in VARIANTS:
         raise ValueError(f"unknown ablation variant {variant!r}; choose one of {sorted(VARIANTS)}")
@@ -86,20 +93,21 @@ def _variant() -> str:
 
 
 def build_model(variant: str) -> nn.Module:
+    """The network of one variant: M1's, minus some pair features, or plus fixed visible-link heights."""
     node_dim = len(FEATURE_COLUMNS)
     hidden = HYPERPARAMETERS["hidden_dim"]
     dropout = HYPERPARAMETERS["dropout"]
     if variant == "m2_visible_trophic":
-        trophic_dim = node_dim + 2
+        trophic_dim = node_dim + HEIGHT_FEATURES
         return VisibleTrophicPredictor(
             QueryMessagePassingEncoder(trophic_dim, hidden, HYPERPARAMETERS["num_layers"], dropout),
             PairDecoder(hidden, trophic_dim),
         )
     structural_indices = None
     if variant == "m1_no_similarity_features":
-        structural_indices = (2, 3, 4, 5, 6)  # reverse link and four degree features
+        structural_indices = DEGREE_AND_REVERSE_FEATURES
     elif variant == "m1_no_degree_reverse_features":
-        structural_indices = (0, 1, 7)  # diet/resource similarity and the two-step feature
+        structural_indices = DIET_OVERLAP_FEATURES
     return QueryLinkPredictor(
         QueryMessagePassingEncoder(node_dim, hidden, HYPERPARAMETERS["num_layers"], dropout),
         PairDecoder(
@@ -112,14 +120,16 @@ def build_model(variant: str) -> nn.Module:
 
 
 def graph_builder(variant: str) -> GraphBuilder:
-    def build(web: WebRecord, visible: np.ndarray, training: bool, rng: np.random.Generator | None) -> WebGraph:
+    """Model input of one variant: removed trait columns are set to zero; m2_visible_trophic adds trophic levels."""
+
+    def build(web: WebRecord, visible: np.ndarray) -> WebGraph:
         graph = build_web_graph(web.node_features, visible, with_trophic=variant == "m2_visible_trophic")
         if variant in {"m1_no_traits", "m1_mass_only", "m1_functional_traits_only"}:
             features = torch.zeros_like(graph.node_features)
             if variant == "m1_mass_only":
-                features[:, :2] = graph.node_features[:, :2]
+                features[:, :NUM_MASS_COLUMNS] = graph.node_features[:, :NUM_MASS_COLUMNS]
             elif variant == "m1_functional_traits_only":
-                features[:, 2:] = graph.node_features[:, 2:]
+                features[:, NUM_MASS_COLUMNS:] = graph.node_features[:, NUM_MASS_COLUMNS:]
             graph = dataclasses.replace(graph, node_features=features)
         return graph
 
@@ -127,6 +137,7 @@ def graph_builder(variant: str) -> GraphBuilder:
 
 
 def make_spec(variant: str) -> ModelSpec:
+    """The ModelSpec of one variant: M1's training recipe with the variant's own name, network and seed."""
     if variant not in VARIANTS:
         raise ValueError(f"unknown ablation variant {variant!r}")
     metadata = VARIANTS[variant]
@@ -141,4 +152,4 @@ def make_spec(variant: str) -> ModelSpec:
     )
 
 
-SPEC = make_spec(_variant())
+SPEC = make_spec(variant_from_env())

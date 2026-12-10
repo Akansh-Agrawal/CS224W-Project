@@ -58,7 +58,9 @@ from src.evaluation import build_cases, evaluate_case  # noqa: E402
 from src.evaluation.protocol import load_splits, load_web_index  # noqa: E402
 from src.models.common.adapter import make_transfer_scorer  # noqa: E402
 from src.models.common.graph import set_device  # noqa: E402
-from src.models.common.runner import _append_row, _completed_keys, _fingerprint, aggregate, load_spec  # noqa: E402
+from src.models.common.checkpoints import upgrade_legacy_state_dict  # noqa: E402
+from src.models.common.results_io import aggregate, append_row, completed_keys  # noqa: E402
+from src.models.common.runner import _fingerprint, load_spec  # noqa: E402
 from src.models.common.spec import ModelSpec, record_from_case  # noqa: E402
 from src.models.common.training import training_step  # noqa: E402
 
@@ -135,7 +137,7 @@ def fewshot_sets(studies: dict[int, str], seed: int, fold: int) -> tuple[list[in
     """
     rng = np.random.default_rng([seed, fold, 41])
     names = sorted(set(studies.values()))
-    shuffled = [rng.permutation(sorted(w for w, study in studies.items() if study == name)) for name in names]
+    shuffled = [rng.permutation(sorted(web for web, study in studies.items() if study == name)) for name in names]
     halves = [shuffled[index][: len(shuffled[index]) // 2] for index in rng.permutation(len(names))]
     candidates = [int(web_id) for round_ in zip_longest(*halves) for web_id in round_ if web_id is not None]
     if len(candidates) < CANDIDATES:
@@ -188,7 +190,7 @@ def load_checkpoint(spec: ModelSpec, setting: str, fold: int, seed: int) -> torc
     if saved.get("fingerprint") != _fingerprint(spec):
         raise RuntimeError(f"{path} was trained with a different spec than M1")
     model = spec.make_model(None)
-    model.load_state_dict(saved["state_dict"])
+    model.load_state_dict(upgrade_legacy_state_dict(saved["state_dict"], model))
     return model
 
 
@@ -209,7 +211,7 @@ def train(spec: ModelSpec, model: torch.nn.Module, webs: list, learning_rate: fl
 
 def run_job(job: Job, out_root: Path, tag: str) -> dict:
     """Load or train one job's model and score it on E, zero-shot and adapted."""
-    missing = row_keys(job) - _completed_keys(out_root, tag)
+    missing = row_keys(job) - completed_keys(out_root, tag)
     if not missing:
         return {"job": str(job), "rows": 0}
     torch.set_num_threads(1)
@@ -243,7 +245,7 @@ def run_job(job: Job, out_root: Path, tag: str) -> dict:
                 row = evaluate_case(f"{stem}_{variant}", cases[web_id], scorer)
                 row.update(group=job.group, group_label=group_label(job.group), k=job.k, eval_set_size=len(eval_ids))
                 row.update(arm=stem.rsplit("_k", 1)[0], variant=variant, train_steps=steps)
-                _append_row(out_root, tag, row)
+                append_row(out_root, tag, row)
                 rows += 1
     seconds = round(time.time() - started, 1)
     return {"job": str(job), "rows": rows, "train_seconds": round(train_seconds, 1), "seconds": seconds}
@@ -267,8 +269,8 @@ def summarize(results: pd.DataFrame) -> pd.DataFrame:
         eval_set_size=("eval_set_size", "mean"),
         n_studies=("n_studies", "mean"),
     ).reset_index()
-    pt = summary[summary.arm == "GFS_PT"].set_index(["group", "variant"])
-    base = pt.reindex(pd.MultiIndex.from_frame(summary[["group", "variant"]]))
+    pretrained_rows = summary[summary.arm == "GFS_PT"].set_index(["group", "variant"])
+    base = pretrained_rows.reindex(pd.MultiIndex.from_frame(summary[["group", "variant"]]))
     for column in ("web_ap", "study_ap"):
         summary[f"{column}_vs_pt"] = summary[column] - base[column].to_numpy()
     summary["_order"] = summary.arm.map({arm: index for index, arm in enumerate(ARM_ORDER)}).fillna(len(ARM_ORDER))
@@ -285,12 +287,12 @@ def reproduction_check(results: pd.DataFrame) -> pd.DataFrame:
         for setting in sorted(results.setting.unique()):
             source = "same" if stem == "GFS_S1" else setting
             keys = ["split_seed", "web_id"] if stem == "GFS_S1" else ["setting", "fold", "split_seed", "web_id"]
-            m1 = pd.read_csv(REPO_ROOT / M1_ROWS[source] / "metrics_per_run.csv")
+            m1_rows = pd.read_csv(REPO_ROOT / M1_ROWS[source] / "metrics_per_run.csv")
             for variant, m1_name in names.items():
                 ours = results[(results.setting == setting) & (results.model == f"{stem}_{variant}")]
                 if ours.empty:
                     continue
-                matched = ours.merge(m1[m1.model == m1_name], on=keys, suffixes=("", "_m1"))
+                matched = ours.merge(m1_rows[m1_rows.model == m1_name], on=keys, suffixes=("", "_m1"))
                 counts = ["num_candidates", "num_hidden_links", "num_visible_links"]
                 checks.append(
                     {
@@ -302,7 +304,7 @@ def reproduction_check(results: pd.DataFrame) -> pd.DataFrame:
                         "matched": len(matched),
                         "max_abs_ap_diff": float((matched.ap - matched.ap_m1).abs().max()),
                         "max_abs_auc_diff": float((matched.roc_auc - matched.roc_auc_m1).abs().max()),
-                        "counts_equal": bool(all((matched[c] == matched[f"{c}_m1"]).all() for c in counts)),
+                        "counts_equal": bool(all((matched[count] == matched[f"{count}_m1"]).all() for count in counts)),
                     }
                 )
     return pd.DataFrame(checks)
@@ -338,7 +340,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     if not args.aggregate_only:
-        done = _completed_keys(args.out, args.tag)
+        done = completed_keys(args.out, args.tag)
         jobs = [
             Job(group, seed, arm, k)
             for group in args.groups

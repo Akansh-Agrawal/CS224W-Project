@@ -7,14 +7,11 @@ import unittest
 import numpy as np
 import torch
 
+from src.models.ablation.gat import build_m1_gat, build_m2_gat, build_m5_gat, build_m6_gat
+from src.models.common.data import FEATURE_COLUMNS
 from src.models.common.graph import build_web_graph
-from src.models.m0.data import FEATURE_COLUMNS
 from src.models.m0.model import M0GATLinkPredictor, M0LinkPredictor
-from src.models.m1_gat.training import build_model as build_m1_gat
-from src.models.m2_gat.training import build_model as build_m2_gat
-from src.models.m5_gat.training import build_model as build_m5_gat
 from src.models.m6.data import TaxonContext
-from src.models.m6_gat.training import build_model as build_m6_gat
 from tests.test_common_backbone import toy_web
 
 

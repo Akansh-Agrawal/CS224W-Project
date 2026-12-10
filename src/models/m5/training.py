@@ -1,4 +1,16 @@
-"""Fold-safe M5 specification: B1 logits plus a learned graph residual."""
+"""M5 specification: B1's logit plus a learned graph residual.
+
+B1 (a random forest) is fit once on a web's visible links, and its logits are
+cached. M5 therefore trains on each training web's fixed split
+(``fixed_split=True``): B1 is fit on the 80% pool, so its scores for the hidden
+20% are out of sample, and the GNN learns to correct their real errors. Drawing
+a fresh 20% at every step, as M1 does, would need a new B1 fit at every step.
+For the same reason M5 is not adapted (``adapt_steps=0``), and it does not run
+Setting 1, where the training webs' hidden links are the test positives.
+
+B1 logits are cached in memory and on disk under ``results/scores/b1/m5_inputs``,
+one file per (web, split seed, visible links).
+"""
 
 from __future__ import annotations
 
@@ -18,7 +30,7 @@ from src.models.common.graph import WebGraph, build_web_graph
 from src.models.common.layers import PairDecoder, QueryMessagePassingEncoder
 from src.models.common.spec import ModelSpec
 from src.models.common.training import GraphBuilder, TrainingConfig, WebRecord
-from src.models.m0.data import FEATURE_COLUMNS
+from src.models.common.data import FEATURE_COLUMNS
 
 from .model import B1ResidualPredictor
 
@@ -137,7 +149,7 @@ def _b1_logit_matrix(web: WebRecord, visible: np.ndarray) -> np.ndarray:
 
 
 def graph_builder(context: Any = None) -> GraphBuilder:
-    def build(web: WebRecord, visible: np.ndarray, training: bool, rng: np.random.Generator | None) -> WebGraph:
+    def build(web: WebRecord, visible: np.ndarray) -> WebGraph:
         graph = build_web_graph(web.node_features, visible)
         graph.extra["b1_logits"] = torch.as_tensor(_b1_logit_matrix(web, visible), device=graph.device)
         return graph

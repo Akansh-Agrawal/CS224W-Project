@@ -1,9 +1,15 @@
-"""Batched query-conditioned layers shared by the transfer models.
+"""PyG layers, encoders and the pair decoder shared by the GNN models.
 
-Each consumer ``u`` in a batch gets its own copy of the node states with ``u``
-flagged (the labelling trick), so node tensors have shape ``(B, n, d)``. This is
-mathematically the M0 encoder, but one forward pass scores every resource for a
-batch of consumers instead of re-running the network for every pair.
+The models answer one question at a time: "which species does consumer ``u``
+eat?". Each consumer ``u`` in a batch gets its own copy of the node states with
+``u`` flagged by an extra input bit (the labelling trick), so node tensors have
+shape ``(B, n, d)``. Without the flag, the state of a species would be the same
+whatever consumer is asked about, so message passing could not use the
+question. With the flag and 3 layers, species ``v`` can learn, for example, that
+it is eaten by species that share prey with ``u``. One forward pass scores every
+possible prey of a batch of consumers.
+
+Eq. 1 (encoder) and Eq. 2 (pair decoder) are written out in the README.
 """
 
 from __future__ import annotations
@@ -11,15 +17,25 @@ from __future__ import annotations
 import torch
 from torch import nn
 from torch.nn import functional as F
+from torch_geometric.nn import GATConv, SAGEConv
 
 from .graph import NUM_PAIR_FEATURES, WebGraph, pair_inputs, structural_pair_features
 
 
-def _batched_edge_index(edge_index: torch.Tensor, batch_size: int, num_nodes: int, device: torch.device) -> torch.Tensor:
-    """Repeat an edge list as ``batch_size`` disconnected graph components."""
-    edge_index = edge_index.to(device=device, dtype=torch.long)
-    offsets = torch.arange(batch_size, device=device) * num_nodes
-    return (edge_index.unsqueeze(0) + offsets[:, None, None]).permute(1, 0, 2).reshape(2, -1)
+def _flatten_queries(hidden: torch.Tensor, edge_index: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Turn a batch of consumer queries into one graph that PyG convolutions accept.
+
+    ``hidden`` holds one copy of the node states per query, shape ``(B, n, d)``.
+    PyG convolutions take a 2-D node matrix, so the B copies become B
+    disconnected graphs (the same layout as ``torch_geometric.data.Batch``):
+    node ``v`` of query ``b`` is row ``b * n + v``, and no message crosses
+    between queries.
+    """
+    batch_size, num_nodes, hidden_dim = hidden.shape
+    edge_index = edge_index.to(device=hidden.device, dtype=torch.long)
+    offsets = torch.arange(batch_size, device=hidden.device) * num_nodes
+    batched_edges = (edge_index.unsqueeze(0) + offsets[:, None, None]).permute(1, 0, 2).reshape(2, -1)
+    return hidden.reshape(batch_size * num_nodes, hidden_dim), batched_edges
 
 
 def flagged_input(linear: nn.Linear, node_features: torch.Tensor, consumers: torch.Tensor) -> torch.Tensor:
@@ -32,23 +48,18 @@ def flagged_input(linear: nn.Linear, node_features: torch.Tensor, consumers: tor
 
 
 class DirectedMeanMessages(nn.Module):
-    """PyG GraphSAGE mean messages for prey-to-consumer and reverse relations.
+    """The two directed mean messages of Eq. 1, each a PyG ``SAGEConv``.
 
-    ``SAGEConv(..., root_weight=False)`` performs only the transformed
-    neighbor mean.  The enclosing layer owns self messages and residuals, so
-    directed relation weights remain separate and self features are counted
-    exactly once.
+    ``prey_to_consumer`` gives every species ``W_prey · mean of the states of its
+    prey``; ``consumer_to_prey`` runs on the flipped edges and gives ``W_cons ·
+    mean of the states of its consumers``. ``root_weight=False`` and
+    ``bias=False`` keep only this neighbour term: the layer that uses them owns
+    the self term and the residual. A species with no neighbours in one
+    direction gets a zero message.
     """
 
     def __init__(self, hidden_dim: int) -> None:
         super().__init__()
-        try:
-            from torch_geometric.nn import SAGEConv
-        except ImportError as error:
-            raise ImportError(
-                "Graph models require PyTorch Geometric. Install project dependencies with "
-                "`pip install -r requirements.txt`."
-            ) from error
         convolution_args = dict(
             aggr="mean",
             normalize=False,
@@ -60,26 +71,23 @@ class DirectedMeanMessages(nn.Module):
 
     def forward(self, graph: WebGraph, hidden: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Return directed prey and consumer messages for batched node states."""
-        try:
-            edge_index = graph.extra["edge_index"]
-        except KeyError as error:
-            raise ValueError("message passing requires visible edge_index in graph.extra") from error
-        batch_size, num_nodes, hidden_dim = hidden.shape
-        if edge_index.numel() == 0:
+        if graph.edge_index.numel() == 0:
             empty = hidden.new_zeros(hidden.shape)
             return empty, empty
-        batched_edges = _batched_edge_index(edge_index, batch_size, num_nodes, hidden.device)
-        flattened_states = hidden.reshape(batch_size * num_nodes, hidden_dim)
-        prey_messages = self.prey_to_consumer(flattened_states, batched_edges)
-        consumer_messages = self.consumer_to_prey(flattened_states, batched_edges.flip(0))
-        return (
-            prey_messages.reshape(batch_size, num_nodes, hidden_dim),
-            consumer_messages.reshape(batch_size, num_nodes, hidden_dim),
-        )
+        nodes, edges = _flatten_queries(hidden, graph.edge_index)  # one node matrix for both directions
+        prey_messages = self.prey_to_consumer(nodes, edges).reshape(hidden.shape)
+        consumer_messages = self.consumer_to_prey(nodes, edges.flip(0)).reshape(hidden.shape)
+        return prey_messages, consumer_messages
 
 
 class DirectedMeanLayer(nn.Module):
-    """Eq. 1 with PyG mean aggregation over separate directed relations."""
+    """One layer of Eq. 1, directed mean message passing.
+
+    ``h <- Dropout(LayerNorm(h + ReLU(W_self h + W_prey mean_prey(h) + W_cons mean_consumers(h))))``
+
+    Prey and consumers get separate weights, because "what v eats" and "what
+    eats v" mean different things.
+    """
 
     def __init__(self, hidden_dim: int, dropout: float = 0.1) -> None:
         super().__init__()
@@ -95,29 +103,18 @@ class DirectedMeanLayer(nn.Module):
 
 
 class DirectedEdgeAttention(nn.Module):
-    """PyG ``GATConv`` applied independently to every query-conditioned graph.
+    """Attention over one direction of the food web: a PyG ``GATConv`` run on every query.
 
-    Query-conditioned encoders keep one node-state matrix per consumer, with
-    shape ``(batch_size, num_nodes, hidden_dim)``.  PyG convolutions operate on
-    a single ``(num_nodes, hidden_dim)`` matrix, so this layer flattens the
-    batch into disconnected graph components and offsets ``edge_index`` for
-    each component.  Consequently no messages can cross between consumers.
-
-    Self messages are handled explicitly by :class:`DirectedGATLayer`; PyG
-    self-loops are disabled here to avoid counting them twice.
+    Each neighbour gets a learned weight instead of the plain mean. With
+    ``concat=True`` and ``hidden_dim // heads`` channels per head, the heads
+    together give back ``hidden_dim`` channels. Self-loops are off, because
+    :class:`DirectedGATLayer` has its own self term.
     """
 
     def __init__(self, hidden_dim: int, heads: int = 4, dropout: float = 0.1) -> None:
         super().__init__()
         if heads < 1 or hidden_dim % heads:
             raise ValueError("hidden_dim must be divisible by a positive number of heads")
-        try:
-            from torch_geometric.nn import GATConv
-        except ImportError as error:
-            raise ImportError(
-                "GAT models require PyTorch Geometric. Install project dependencies with "
-                "`pip install -r requirements.txt`."
-            ) from error
         self.convolution = GATConv(
             hidden_dim,
             hidden_dim // heads,
@@ -132,21 +129,19 @@ class DirectedEdgeAttention(nn.Module):
         """Aggregate directed attention messages for each graph in the batch."""
         # ``edge_index`` encodes prey -> consumer. Flipping it yields the
         # consumer -> prey relation while retaining PyG's source -> target API.
-        edge_index = edge_index.to(device=hidden.device, dtype=torch.long)
         if reverse:
             edge_index = edge_index.flip(0)
         if edge_index.numel() == 0:
             return hidden.new_zeros(hidden.shape)
-
-        batch_size, num_nodes, hidden_dim = hidden.shape
-        batched_edge_index = _batched_edge_index(edge_index, batch_size, num_nodes, hidden.device)
-        flattened_states = hidden.reshape(batch_size * num_nodes, hidden_dim)
-        attended_states = self.convolution(flattened_states, batched_edge_index)
-        return attended_states.reshape(batch_size, num_nodes, hidden_dim)
+        nodes, edges = _flatten_queries(hidden, edge_index)
+        return self.convolution(nodes, edges).reshape(hidden.shape)
 
 
 class DirectedGATLayer(nn.Module):
-    """Mean-layer replacement with separate prey and consumer attention heads."""
+    """Eq. 1 with attention: ``h <- Dropout(LayerNorm(ReLU(W_self h + att_prey(h) + att_cons(h)) + h))``.
+
+    The GAT variants use it instead of :class:`DirectedMeanLayer`.
+    """
 
     def __init__(self, hidden_dim: int, dropout: float = 0.1, heads: int = 4) -> None:
         super().__init__()
@@ -157,20 +152,20 @@ class DirectedGATLayer(nn.Module):
         self.dropout = nn.Dropout(dropout)
 
     def forward(self, graph: WebGraph, hidden: torch.Tensor) -> torch.Tensor:
-        try:
-            edge_index = graph.extra["edge_index"]
-        except KeyError as error:
-            raise ValueError("GAT requires visible edge_index in graph.extra") from error
         update = (
             self.self_linear(hidden)
-            + self.prey_attention(hidden, edge_index)
-            + self.consumer_attention(hidden, edge_index, reverse=True)
+            + self.prey_attention(hidden, graph.edge_index)
+            + self.consumer_attention(hidden, graph.edge_index, reverse=True)
         )
         return self.dropout(self.norm(F.relu(update) + hidden))
 
 
 class QueryMessagePassingEncoder(nn.Module):
-    """M1 backbone: flagged input layer followed by directed mean message passing."""
+    """Encoder of M0/M1/M2/M5: flag the consumer, then ``num_layers`` directed mean layers.
+
+    Returns ``(B, n, hidden_dim)``: row ``b`` holds the state of every species
+    for the question "what does ``consumers[b]`` eat?".
+    """
 
     def __init__(self, node_feature_dim: int, hidden_dim: int = 48, num_layers: int = 3, dropout: float = 0.1) -> None:
         super().__init__()
@@ -185,7 +180,7 @@ class QueryMessagePassingEncoder(nn.Module):
 
 
 class QueryGATEncoder(nn.Module):
-    """M1 query-flagged encoder using directed, sparse graph attention."""
+    """The same encoder with attention layers (:class:`DirectedGATLayer`); used by the GAT variants."""
 
     def __init__(
         self, node_feature_dim: int, hidden_dim: int = 48, num_layers: int = 3,
@@ -205,17 +200,18 @@ class QueryGATEncoder(nn.Module):
 
 
 class PairDecoder(nn.Module):
-    """Eq. 2: ``s(u, v) = MLP([h_{v|u}, x_u, x_v, log m_v - log m_u, z(u, v)])``.
+    """Eq. 2: ``s(u, v) = MLP([h_{v|u}, x_u, x_v, log m_v - log m_u, z(u, v)])``, the score of the link ``v -> u``.
 
-    ``extra_pair_dim`` appends ``graph.extra["pair"][v, u]`` (an ``(n, n, k)``
-    tensor, rows prey) to ``z(u, v)``, e.g. C2's related-species link rates.
+    It reads the state of the possible prey ``v``, the traits of both species,
+    their body-mass gap and the 8 pair features ``z(u, v)`` of the visible links
+    (``graph.structural_pair_features``). The ablations can drop all pair
+    features or keep only some of them.
     """
 
     def __init__(
         self,
         hidden_dim: int,
         node_feature_dim: int,
-        extra_pair_dim: int = 0,
         *,
         include_structural_features: bool = True,
         structural_feature_indices: tuple[int, ...] | None = None,
@@ -227,7 +223,6 @@ class PairDecoder(nn.Module):
             index < 0 or index >= NUM_PAIR_FEATURES for index in structural_feature_indices
         ):
             raise ValueError("structural_feature_indices contains an invalid feature index")
-        self.extra_pair_dim = extra_pair_dim
         self.include_structural_features = include_structural_features
         self.structural_feature_indices = structural_feature_indices
         structural_dim = (
@@ -235,7 +230,7 @@ class PairDecoder(nn.Module):
             if structural_feature_indices is not None
             else (NUM_PAIR_FEATURES if include_structural_features else 0)
         )
-        input_dim = hidden_dim + 2 * node_feature_dim + 1 + structural_dim + extra_pair_dim
+        input_dim = hidden_dim + 2 * node_feature_dim + 1 + structural_dim
         self.mlp = nn.Sequential(
             nn.Linear(input_dim, hidden_dim),
             nn.ReLU(),
@@ -252,35 +247,22 @@ class PairDecoder(nn.Module):
             if self.structural_feature_indices is not None:
                 structure = structure[..., list(self.structural_feature_indices)]
             parts.append(structure)
-        if self.extra_pair_dim:
-            parts.append(graph.extra["pair"][:, consumers].permute(1, 0, 2))
         return self.mlp(torch.cat(parts, dim=-1)).squeeze(-1)
 
 
 class QueryLinkPredictor(nn.Module):
-    """Encoder, optional pair module, and decoder; returns ``(B, n)`` logits.
+    """Encoder and pair decoder; returns ``(B, n)`` logits.
 
     ``logits[b, v]`` scores the link ``v -> consumers[b]`` (prey ``v`` eaten by
     the flagged consumer).
     """
 
-    def __init__(self, encoder: nn.Module, decoder: PairDecoder, pair_module: nn.Module | None = None) -> None:
+    def __init__(self, encoder: nn.Module, decoder: PairDecoder) -> None:
         super().__init__()
         self.encoder = encoder
-        self.pair_module = pair_module
         self.decoder = decoder
 
     def forward(self, graph: WebGraph, consumers: torch.Tensor) -> torch.Tensor:
         consumers = consumers.to(graph.device)
         states = self.encoder(graph, consumers)
-        if self.pair_module is not None:
-            states = self.pair_module(graph, states, consumers)
         return self.decoder(graph, states, consumers)
-
-
-def build_m1_reference(node_feature_dim: int, hidden_dim: int = 48, num_layers: int = 3, dropout: float = 0.1) -> QueryLinkPredictor:
-    """M0/M1 architecture (Eq. 1 encoder + Eq. 2 decoder); same parameters as ``M0LinkPredictor``."""
-    return QueryLinkPredictor(
-        QueryMessagePassingEncoder(node_feature_dim, hidden_dim, num_layers, dropout),
-        PairDecoder(hidden_dim, node_feature_dim),
-    )

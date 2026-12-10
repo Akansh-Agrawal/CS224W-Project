@@ -14,7 +14,7 @@ import numpy as np
 import torch
 from scipy.sparse.csgraph import connected_components
 
-from src.models.m0.data import LOG_MASS_INDEX
+from src.models.common.data import LOG_MASS_INDEX
 
 
 # Mean and standard deviation of observed log10 body mass over all 290 webs.
@@ -22,7 +22,9 @@ from src.models.m0.data import LOG_MASS_INDEX
 LOG_MASS_MEAN = -3.27
 LOG_MASS_STD = 2.92
 NUM_PAIR_FEATURES = 8
-PATH_CAP = 4
+# Column groups of the pair features z(u, v) (numbered in structural_pair_features below).
+DIET_OVERLAP_FEATURES = (0, 1, 7)  # f0, f1 and the two-step count f7
+DEGREE_AND_REVERSE_FEATURES = (2, 3, 4, 5, 6)  # reverse link f2 and the four log degrees
 _DEVICE = torch.device("cpu")
 
 
@@ -33,20 +35,22 @@ def set_device(name: str) -> torch.device:
     return _DEVICE
 
 
-def get_device() -> torch.device:
-    return _DEVICE
-
-
 @dataclass
 class WebGraph:
-    """Model inputs for one web with a fixed visible link set."""
+    """Model inputs for one web with a fixed visible link set.
+
+    ``node_features``: ``(n, 18)`` traits, log body mass standardized.
+    ``adjacency``: dense ``(n, n)`` visible links, ``adjacency[prey, consumer] = 1``.
+    ``edge_index``: the same links as a PyG edge list (used by the PyG layers).
+    ``trophic_level``: MacKay heights from the visible links (m2_visible_trophic ablation only);
+    full M2 stores its learned heights here.
+    ``extra``: model-specific inputs, e.g. ``b1_logits`` (M5) or ``genus_ids``/``family_ids`` (M6).
+    """
 
     node_features: torch.Tensor
     adjacency: torch.Tensor
-    in_mean: torch.Tensor
-    out_mean: torch.Tensor
+    edge_index: torch.Tensor  # (2, E) visible links in PyG form: row 0 = prey (source), row 1 = consumer (target)
     trophic_level: torch.Tensor | None = None
-    path_lengths: tuple[torch.Tensor, torch.Tensor] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -111,72 +115,24 @@ def trophic_levels(adjacency: np.ndarray) -> np.ndarray:
     return 1.0 + shifted
 
 
-def omnivory(adjacency: np.ndarray, levels: np.ndarray) -> np.ndarray:
-    """Per consumer: standard deviation of its prey's trophic levels (0 with fewer than two prey)."""
-    adjacency = np.asarray(adjacency) > 0
-    spread = np.zeros(len(adjacency))
-    for consumer in range(len(adjacency)):
-        prey = np.flatnonzero(adjacency[:, consumer])
-        if len(prey) > 1:
-            spread[consumer] = levels[prey].std()
-    return spread
-
-
-def shortest_paths(adjacency: torch.Tensor, cap: int = PATH_CAP) -> tuple[torch.Tensor, torch.Tensor]:
-    """Forward and backward directed path lengths, capped; ``cap + 1`` means unreachable."""
-    outputs = []
-    for matrix in (adjacency, adjacency.T):
-        num_nodes = matrix.shape[0]
-        step = (matrix > 0).float()
-        lengths = torch.full((num_nodes, num_nodes), cap + 1, dtype=torch.long)
-        lengths.fill_diagonal_(0)
-        reached = torch.eye(num_nodes)
-        frontier = torch.eye(num_nodes)
-        for distance in range(1, cap + 1):
-            frontier = ((frontier @ step) > 0).float() * (1 - reached)
-            lengths[frontier > 0] = distance
-            reached = reached + frontier
-        outputs.append(lengths)
-    return outputs[0], outputs[1]
-
-
-def _mean_operators(adjacency: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """Row-normalized operators: ``in_mean @ h`` averages prey, ``out_mean @ h`` consumers."""
-    prey_of = adjacency.T
-    consumers_of = adjacency
-    in_mean = prey_of / prey_of.sum(1, keepdim=True).clamp_min(1.0)
-    out_mean = consumers_of / consumers_of.sum(1, keepdim=True).clamp_min(1.0)
-    return in_mean, out_mean
-
-
 def build_web_graph(
     node_features: np.ndarray,
     visible_edges: np.ndarray,
     *,
     with_trophic: bool = False,
-    with_paths: bool = False,
 ) -> WebGraph:
     """Build the tensors one model needs from traits and visible links only."""
     num_nodes = len(node_features)
     adjacency_np = dense_adjacency(num_nodes, visible_edges)
     adjacency = torch.from_numpy(adjacency_np)
-    in_mean, out_mean = _mean_operators(adjacency)
     trophic = None
     if with_trophic:
         trophic = torch.tensor(trophic_levels(adjacency_np), dtype=torch.float32)
-    paths = shortest_paths(adjacency) if with_paths else None
     return WebGraph(
         node_features=torch.from_numpy(standardize_features(node_features)),
         adjacency=adjacency,
-        in_mean=in_mean,
-        out_mean=out_mean,
+        edge_index=torch.as_tensor(np.asarray(visible_edges, dtype=np.int64).reshape(-1, 2).T.copy()),
         trophic_level=trophic,
-        path_lengths=paths,
-        extra={
-            "edge_index": torch.as_tensor(
-                np.asarray(visible_edges, dtype=np.int64).reshape(-1, 2).T.copy(), dtype=torch.long
-            )
-        },
     ).to(_DEVICE)
 
 
@@ -193,6 +149,8 @@ def pair_inputs(node_features: torch.Tensor, consumers: torch.Tensor) -> torch.T
 
 def structural_pair_features(adjacency: torch.Tensor, consumers: torch.Tensor) -> torch.Tensor:
     """Structural signals ``z(u, v)`` from the visible adjacency, shape ``(B, n, 8)``.
+
+    Dense on purpose: every pair of species gets a value, not only visible links.
 
     0 share of diet-similar consumers of u that eat v
     1 share of v's look-alike resources that u eats

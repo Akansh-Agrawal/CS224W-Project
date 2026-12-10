@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Run one directed-GAT ablation using the matched shared evaluation pipeline.
 
-Examples::
-    python scripts/run_gat_ablation.py --model m1 --settings web study eco --out results/m1_gat
-    python scripts/run_gat_ablation.py --model m5 --settings web study eco --out results/m5_gat
+The specs are in src/models/ablation/gat.py. The committed runs are Setting 1.5, split seed 0::
+
+    python scripts/run_gat_ablation.py --model m1 --settings web --seeds 0 --out results/gat_ablation/m1
+    python scripts/run_gat_ablation.py --model m5 --settings web --seeds 0 --out results/gat_ablation/m5
 """
 
 from __future__ import annotations

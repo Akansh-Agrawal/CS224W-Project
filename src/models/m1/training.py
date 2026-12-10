@@ -1,12 +1,11 @@
 """Pretraining across webs and target-web adaptation for M1.
 
 M1 pretrains M0 on the fold's training webs (masked-link steps, one web per
-step drawn by size, early stopping on the validation studies) and adapts a
-copy to each test web with a few gradient steps on its visible links. One run
-reports both. On unseen test webs (Settings 2 and 3) they are ``M1_zero_shot``
-(the zero-shot M0 of the proposal) and ``M1_adapted`` (= M1). In Setting 1 the
-test webs' pools are part of pretraining, so the rows are ``M1_pretrained`` and
-``M1_pretrained_adapted``.
+step drawn by size, early stopping on the validation webs) and adapts a copy to
+each test web with a few gradient steps on its visible links. One run reports
+both. On unseen test webs (Settings 1.5, 2 and 3) the rows are ``M1_zero_shot``
+and ``M1_adapted``. In Setting 1 the test webs' pools are part of pretraining,
+so the rows are ``M1_pretrained`` and ``M1_pretrained_adapted``.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ from src.models.common.training import (
     pretrain,
     score_probabilities,
 )
-from src.models.m0.data import FEATURE_COLUMNS
+from src.models.common.data import FEATURE_COLUMNS
 from src.models.m0.model import M0LinkPredictor
 
 HYPERPARAMETERS = {"hidden_dim": 48, "num_layers": 3, "dropout": 0.1}
@@ -34,11 +33,14 @@ CONFIG = TrainingConfig()
 
 
 def build_m1(context: Any = None) -> M0LinkPredictor:
+    """The M0 network (query message-passing encoder and pair decoder) with the hyperparameters above."""
     return M0LinkPredictor(len(FEATURE_COLUMNS), **HYPERPARAMETERS)
 
 
 def graph_builder(context: Any = None) -> GraphBuilder:
-    def build(web: WebRecord, visible: np.ndarray, training: bool, rng: np.random.Generator | None) -> WebGraph:
+    """Model input of M1: the species traits and the visible links, nothing else."""
+
+    def build(web: WebRecord, visible: np.ndarray) -> WebGraph:
         return build_web_graph(web.node_features, visible)
 
     return build
@@ -46,7 +48,10 @@ def graph_builder(context: Any = None) -> GraphBuilder:
 
 SPEC = ModelSpec(
     name="M1",
-    description="M0 (directed message passing with the consumer flag) pretrained on the fold's training webs; zero_shot = M0 (pretrained in Setting 1), adapted = M1",
+    description=(
+        "M0 (directed message passing with the consumer flag) pretrained on the fold's training webs; "
+        "zero_shot = M0 (pretrained in Setting 1), adapted = M1"
+    ),
     config=CONFIG,
     make_model=build_m1,
     make_graph_builder=graph_builder,
@@ -78,7 +83,10 @@ def level_spec(level: str) -> ModelSpec:
     return dataclasses.replace(
         SPEC,
         name=f"M1_train_{level}",
-        description=f"M1 pretrained with {LEVEL_SHARES[level]:.0%} of each training web's links visible ({level}); scored at {level} only",
+        description=(
+            f"M1 pretrained with {LEVEL_SHARES[level]:.0%} of each training web's links visible ({level}); "
+            f"scored at {level} only"
+        ),
         config=config,
     )
 

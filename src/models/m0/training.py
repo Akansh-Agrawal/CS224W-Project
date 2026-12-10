@@ -1,12 +1,10 @@
-"""Per-web M0 training: the team's original reading of M0 (an extra row).
+"""Per-web M0: a fresh M0 trained only on one test web's visible links (rows ``M0_per_web``).
 
-The model is trained only on the test web's visible links. A fresh 20% of the
-training links is hidden at every step and used as targets (masked links,
-weighted BCE over all non-visible pairs), and 10% of the visible links are held
-out once for early stopping. The final hidden test links never enter.
-
-The zero-shot M0 used by the hypotheses is M1 before adaptation; see
-``src.models.m1``.
+A fresh 20% of the training links is hidden at every step and used as targets
+(masked links, weighted BCE over all non-visible pairs), and 10% of the visible
+links are held out once for early stopping. The final hidden test links never
+enter. It is the within-web GNN baseline; the transfer version of M0 (pretrained
+on other webs) is M1, see ``src.models.m1``.
 """
 
 from __future__ import annotations
@@ -22,7 +20,7 @@ PER_WEB_CONFIG = TrainingConfig(steps=1000, eval_every=50, patience=4)
 MIN_VISIBLE_LINKS = 10
 
 
-def _build_graph(web: WebRecord, visible: np.ndarray, training: bool, rng: np.random.Generator | None) -> WebGraph:
+def _build_graph(web: WebRecord, visible: np.ndarray) -> WebGraph:
     return build_web_graph(web.node_features, visible)
 
 

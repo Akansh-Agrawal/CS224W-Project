@@ -47,7 +47,7 @@ The GAT web scores are generally close to or above the corresponding seed-0 non-
 
 Pair and similarity features have the clearest association with zero-shot performance; removing them causes the largest drops. Trait-only variants are closer to full M1, and removing traits slightly improves zero shot. The visible-trophic M2 variant raises adapted S2 performance. These results motivate targeted feature and embedding comparisons rather than attributing gains to a larger architecture alone.
 
-In the main unseen-web runs, visible links are about 80% of each web's links (observed range 78.3–81.8%). That proportion is nearly fixed, so these runs cannot establish how changing visible-link availability affects the zero-shot/adapted gap. A small pilot includes lower visible-link fractions, but it is too limited for a conclusion.
+In the main unseen-web runs, visible links are about 80% of each web's links (observed range 78.3–81.8%). That proportion is nearly fixed, so these runs cannot establish how changing visible-link availability affects the zero-shot/adapted gap. The Setting 4 runs below vary it directly.
 
 ### How much target-graph visibility helps (S1.5 / web transfer)
 
@@ -83,7 +83,7 @@ S1 pretraining is ahead of scratch in every matched mean shown, with the largest
 
 The controlled evidence points to two mechanisms: more visible links on a target web improve prediction, and source-graph pretraining improves transfer when target training data is scarce. Feature ablations further show that pair and similarity features matter for zero-shot performance. M6 remains a useful performance reference, but its bundled architecture changes do not isolate a single cause.
 
-The 12 group-few-shot reproduction checks match their reference results exactly (all rows matched; maximum AP and AUC differences are zero). The Setting 4 M0 per-web run records 507 skipped web-seed cases because those graphs had fewer than 10 visible links, the model's minimum training requirement. B2 SEAL remains weak in the saved S1 run (relative AP 6.70). The M0 query-GNN transfer output is partial (one study and five ecosystems) and is not used for a complete benchmark claim.
+The 12 group-few-shot reproduction checks match their reference results exactly (all rows matched; maximum AP and AUC differences are zero). The Setting 4 M0 per-web run records 507 skipped web-seed cases because those graphs had fewer than 10 visible links, the model's minimum training requirement. B2 SEAL remains weak in the saved S1 run (relative AP 6.70).
 
 ## Complete tables
 

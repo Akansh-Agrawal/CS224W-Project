@@ -10,7 +10,7 @@ from torch.nn import functional as F
 
 from src.models.common.graph import build_web_graph
 from src.models.common.layers import DirectedEdgeAttention, DirectedMeanMessages
-from src.models.m0.data import FEATURE_COLUMNS
+from src.models.common.data import FEATURE_COLUMNS
 
 
 class DirectedMessagePassingConsistencyTests(unittest.TestCase):
@@ -58,8 +58,9 @@ class DirectedMessagePassingConsistencyTests(unittest.TestCase):
         states = torch.randn(2, 3, 2)
 
         prey_messages, consumer_messages = layer(self.graph, states)
-        expected_prey = self.graph.in_mean @ states
-        expected_consumer = self.graph.out_mean @ states
+        adjacency = self.graph.adjacency  # adjacency[prey, consumer]
+        expected_prey = (adjacency.T / adjacency.T.sum(1, keepdim=True).clamp_min(1)) @ states
+        expected_consumer = (adjacency / adjacency.sum(1, keepdim=True).clamp_min(1)) @ states
         expected_prey = expected_prey @ layer.prey_to_consumer.lin_l.weight.T
         expected_consumer = expected_consumer @ layer.consumer_to_prey.lin_l.weight.T
 
@@ -71,7 +72,7 @@ class DirectedMessagePassingConsistencyTests(unittest.TestCase):
         torch.manual_seed(5)
         layer = DirectedEdgeAttention(hidden_dim=4, heads=2, dropout=0.0).eval()
         states = torch.randn(2, self.graph.num_nodes, 4)
-        edge_index = self.graph.extra["edge_index"]
+        edge_index = self.graph.edge_index
 
         batched = layer(states, edge_index)
         separate = torch.cat(
@@ -84,7 +85,7 @@ class DirectedMessagePassingConsistencyTests(unittest.TestCase):
         torch.manual_seed(8)
         layer = DirectedEdgeAttention(hidden_dim=4, heads=2, dropout=0.0).eval()
         states = torch.randn(2, self.graph.num_nodes, 4)
-        edge_index = self.graph.extra["edge_index"]
+        edge_index = self.graph.edge_index
 
         for reverse in (False, True):
             with self.subTest(reverse=reverse):

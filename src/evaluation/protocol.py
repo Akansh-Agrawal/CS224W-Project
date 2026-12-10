@@ -1,8 +1,17 @@
-"""Leakage-safe evaluation contract shared by B1, B2, M0, and M1.
+"""The evaluation every model and baseline goes through.
 
-Every model receives a web's visible ``pool`` edges and returns an ``n x n``
-score matrix.  This module alone decides which pairs are candidates, which are
-positive labels, and how metrics are aggregated.
+- ``build_cases`` turns the saved splits into one ``EvaluationCase`` per test web.
+- A model only gets ``case.scorer_input()``: the species, the visible links (the
+  80% pool, or fewer links in Setting 4) and the candidate pairs. The hidden
+  test links stay inside the case.
+- Candidates are all ordered pairs that are not a self pair and not in the pool.
+  The hidden links are the positives; every other candidate is a negative.
+- ``evaluate_case`` computes AP, relative AP (AP divided by the share of
+  positives, so a random ranking scores about 1) and ROC-AUC for one web.
+- ``save_results`` averages runs per web, webs per study, then studies.
+
+This module alone decides which pairs are candidates, which are positives, and
+how metrics are aggregated.
 """
 
 from __future__ import annotations
@@ -173,6 +182,8 @@ class EvaluationCase:
     ``visible`` is the graph supplied to the model. ``hidden`` is deliberately
     available only to this evaluation object, never to the scorer contract.
     ``pool`` defines the fixed candidate set, including in few-link settings.
+    So in Setting 4 a scorer must use ``candidate_pairs`` only as the list of
+    pairs to score: the pairs left out of it are pool links it is not shown.
     """
 
     def __init__(
@@ -352,7 +363,11 @@ def save_results(results: pd.DataFrame, output_dir: str | Path) -> tuple[Path, P
 
 
 def aggregate_study_level(results: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Average runs per web, then webs per study, then studies overall."""
+    """Average runs per web (over split seeds), then webs per study, then studies overall.
+
+    Studies differ a lot in size (one has 124 webs, ten have only one), so the
+    overall score gives every study the same weight.
+    """
     required = {"model", "setting", "web_id", "study", "ap", "base_ap", "relative_ap", "roc_auc"}
     missing = required - set(results.columns)
     if missing:
@@ -413,7 +428,7 @@ def audit_splits() -> dict[str, int]:
 
                 if setting == "eco":
                     test_ecosystems = {by_id[web_id]["ecosystem"] for web_id in test}
-                    assert len(test_ecosystems) == 1, f"eco fold has multiple test ecosystems"
+                    assert len(test_ecosystems) == 1, f"eco, seed={seed}, fold={fold_id}: multiple test ecosystems"
                 fold_checks += 1
 
     # Setting 1.5 (held-out web): webs never on two sides, and every web is a test web exactly once per seed.
@@ -422,7 +437,9 @@ def audit_splits() -> dict[str, int]:
         tested = []
         for fold_id, fold in enumerate(folds):
             train, validation, test = (set(fold[name]) for name in ("train", "val", "test"))
-            assert not (train & validation or train & test or validation & test), f"web, seed={seed}, fold={fold_id}: web overlap"
+            assert not (train & validation or train & test or validation & test), (
+                f"web, seed={seed}, fold={fold_id}: web overlap"
+            )
             assert train | validation | test == all_webs, f"web, seed={seed}, fold={fold_id}: webs missing"
             tested.extend(fold["test"])
             fold_checks += 1

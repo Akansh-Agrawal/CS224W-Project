@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import unittest
 
-import numpy as np
 import torch
 
 from src.models.ablation.training import VARIANTS, make_spec
@@ -19,7 +18,7 @@ class AblationModelTests(unittest.TestCase):
         for variant in VARIANTS:
             with self.subTest(variant=variant):
                 spec = make_spec(variant)
-                graph = spec.make_graph_builder(None)(web, web.edges[:6], True, np.random.default_rng(3))
+                graph = spec.make_graph_builder(None)(web, web.edges[:6])
                 model = spec.make_model(None)
                 logits = model(graph, consumers)
                 self.assertEqual(logits.shape, (2, web.num_nodes))

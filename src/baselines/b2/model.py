@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import torch
 from torch import nn
+from torch_geometric.nn import SimpleConv, global_mean_pool
 
 
 class DirectedMessageLayer(nn.Module):
@@ -14,20 +15,11 @@ class DirectedMessageLayer(nn.Module):
         self.self_linear = nn.Linear(hidden_dim, hidden_dim)
         self.in_linear = nn.Linear(hidden_dim, hidden_dim, bias=False)
         self.out_linear = nn.Linear(hidden_dim, hidden_dim, bias=False)
+        self.mean_neighbours = SimpleConv(aggr="mean")  # parameter-free PyG mean over in-neighbours
 
     def forward(self, features: torch.Tensor, edge_index: torch.Tensor) -> torch.Tensor:
-        incoming = torch.zeros_like(features)
-        outgoing = torch.zeros_like(features)
-        if edge_index.numel() > 0:
-            source, target = edge_index
-            incoming.index_add_(0, target, features[source])
-            outgoing.index_add_(0, source, features[target])
-
-            in_degree = torch.bincount(target, minlength=len(features)).clamp_min(1).unsqueeze(1)
-            out_degree = torch.bincount(source, minlength=len(features)).clamp_min(1).unsqueeze(1)
-            incoming = incoming / in_degree
-            outgoing = outgoing / out_degree
-
+        incoming = self.mean_neighbours(features, edge_index)  # mean over each node's sources
+        outgoing = self.mean_neighbours(features, edge_index.flip(0))  # mean over each node's targets
         return torch.relu(
             self.self_linear(features)
             + self.in_linear(incoming)
@@ -68,7 +60,4 @@ class SEALSubgraphClassifier(nn.Module):
         for layer in self.layers:
             hidden = layer(hidden, edge_index)
 
-        pooled = torch.zeros(num_graphs, hidden.shape[1], device=hidden.device)
-        pooled.index_add_(0, graph_index, hidden)
-        sizes = torch.bincount(graph_index, minlength=num_graphs).clamp_min(1).unsqueeze(1)
-        return self.classifier(pooled / sizes).squeeze(1)
+        return self.classifier(global_mean_pool(hidden, graph_index, size=num_graphs)).squeeze(1)

@@ -108,38 +108,7 @@ def fit_pooled_forest(
         for c in train_cases
     ]
     actual_dropout_seed = seed if dropout_seed is None else dropout_seed
-    payloads = [(case, actual_dropout_seed, str(cache_dir) if cache_dir else None) for case in cases]
-    if workers > 1:
-        if cache_dir is None:
-            raise ValueError("parallel feature extraction requires cache_dir")
-        missing = [
-            payload for payload in payloads
-            if not (cache_dir / f"seed{actual_dropout_seed}_web{payload[0].web_id}.npz").exists()
-        ]
-        if missing:
-            print(f"Building B1 features for {len(missing)} uncached webs with {workers} workers", flush=True)
-            with ProcessPoolExecutor(max_workers=workers) as executor:
-                list(executor.map(_training_worker, missing, chunksize=1))
-        else:
-            print(f"Loaded cached B1 features for all {len(cases)} training webs", flush=True)
-        outputs = []
-        for case in cases:
-            cache_path = cache_dir / f"seed{actual_dropout_seed}_web{case.web_id}.npz"
-            with np.load(cache_path) as cached:
-                outputs.append(
-                    (pd.DataFrame(cached["x"], columns=TOPOLOGY_FEATURES), pd.Series(cached["y"].astype(int)))
-                )
-    else:
-        outputs = []
-        for index, payload in enumerate(payloads, start=1):
-            print(f"B1 pooled feature generation {index}/{len(cases)} web={payload[0].web_id}", flush=True)
-            outputs.append(
-                _case_training_rows(
-                    payload[0],
-                    payload[1],
-                    Path(payload[2]) if payload[2] else None,
-                )
-            )
+    outputs = _training_examples(cases, actual_dropout_seed, cache_dir, workers)
     for x, y in outputs:
         if y.sum() == 0 or (y == 0).sum() == 0:
             continue
@@ -155,9 +124,54 @@ def fit_pooled_forest(
     # sklearn trees use float32 internally; keeping the pooled matrix in that
     # dtype avoids a second, much larger copy during the fold-local fit.
     x = x.fillna(x.mean()).to_numpy(dtype=np.float32)
-    # Keep the complete upstream RF grid and five-fold PR-AUC selection while
-    # limiting tuning cost for the pooled dataset. The selected forest below
-    # is still fitted on every pooled training example.
+    best = select_forest_params(x, y, seed)
+    return fit_forest(x, y, best, seed), best
+
+
+def _training_examples(cases: list[TrainingGraph], dropout_seed: int, cache_dir: Path | None, workers: int):
+    """Dropout examples of every training web; with several workers they are built in parallel through the cache."""
+    payloads = [(case, dropout_seed, str(cache_dir) if cache_dir else None) for case in cases]
+    if workers > 1:
+        if cache_dir is None:
+            raise ValueError("parallel feature extraction requires cache_dir")
+        missing = [
+            payload for payload in payloads
+            if not (cache_dir / f"seed{dropout_seed}_web{payload[0].web_id}.npz").exists()
+        ]
+        if missing:
+            print(f"Building B1 features for {len(missing)} uncached webs with {workers} workers", flush=True)
+            with ProcessPoolExecutor(max_workers=workers) as executor:
+                list(executor.map(_training_worker, missing, chunksize=1))
+        else:
+            print(f"Loaded cached B1 features for all {len(cases)} training webs", flush=True)
+        outputs = []
+        for case in cases:
+            cache_path = cache_dir / f"seed{dropout_seed}_web{case.web_id}.npz"
+            with np.load(cache_path) as cached:
+                outputs.append(
+                    (pd.DataFrame(cached["x"], columns=TOPOLOGY_FEATURES), pd.Series(cached["y"].astype(int)))
+                )
+    else:
+        outputs = []
+        for index, payload in enumerate(payloads, start=1):
+            print(f"B1 pooled feature generation {index}/{len(cases)} web={payload[0].web_id}", flush=True)
+            outputs.append(
+                _case_training_rows(
+                    payload[0],
+                    payload[1],
+                    Path(payload[2]) if payload[2] else None,
+                )
+            )
+    return outputs
+
+
+def select_forest_params(x: np.ndarray, y: np.ndarray, seed: int, serial_predict: bool = False) -> tuple[int, int]:
+    """B1's random-forest grid with five-fold PR-AUC selection; returns ``(max_depth, n_estimators)``.
+
+    It keeps the complete upstream grid and selection, but tunes on a stratified
+    sample of at most 25,000 pooled examples to limit the cost. ``serial_predict``
+    scores the validation folds with one thread.
+    """
     tune_rows = min(25_000, len(y))
     tune_split = StratifiedShuffleSplit(n_splits=1, train_size=tune_rows, random_state=seed)
     tune_idx, _ = next(tune_split.split(x, y))
@@ -175,19 +189,26 @@ def fit_pooled_forest(
                 model = OLP.RandomForestClassifier(
                     max_depth=depth, n_estimators=n_est, random_state=seed, n_jobs=-1
                 ).fit(x_train, y_train)
+                if serial_predict:
+                    model.n_jobs = 1
                 pidx = list(model.classes_).index(1)
-                fold_scores.append(average_precision_score(y_tune[val_idx], model.predict_proba(x_tune[val_idx])[:, pidx]))
+                val_scores = model.predict_proba(x_tune[val_idx])[:, pidx]
+                fold_scores.append(average_precision_score(y_tune[val_idx], val_scores))
             score = float(np.mean(fold_scores))
             if score > best_score:
                 best, best_score = (depth, n_est), score
+    return best
 
+
+def fit_forest(x: np.ndarray, y: np.ndarray, best: tuple[int, int], seed: int):
+    """Oversample the positives and fit the final forest on every pooled example."""
     sampler = RandomOverSampler(random_state=seed)
     x_train, y_train = sampler.fit_resample(x, y)
     print(f"Fitting pooled B1 forest on {len(y_train):,} oversampled rows; params={best}", flush=True)
     model = OLP.RandomForestClassifier(
         max_depth=best[0], n_estimators=best[1], random_state=seed, n_jobs=-1
     ).fit(x_train, y_train)
-    return model, best
+    return model
 
 
 def score_candidates(model, case: Any) -> np.ndarray:

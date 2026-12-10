@@ -22,7 +22,7 @@ from scripts.ablations import group_fewshot as gfs
 from src.evaluation import build_cases
 from src.models.common.runner import load_spec
 from src.models.common.training import WebRecord
-from src.models.m0.data import FEATURE_COLUMNS
+from src.models.common.data import FEATURE_COLUMNS
 
 # Studies of 8, 7, 5 and 1 webs, as in the terrestrial aboveground fold.
 STUDIES = {**dict.fromkeys(range(8), "A"), **dict.fromkeys(range(10, 17), "B"), **dict.fromkeys(range(20, 25), "C")}
@@ -108,9 +108,11 @@ class RealFoldTests(unittest.TestCase):
             self.assertEqual(gfs.run_job(job, Path(folder), "test")["rows"], 0)  # every row is on disk
             results = pd.read_csv(Path(folder) / "eco_test/metrics_per_run.csv")
         check = gfs.reproduction_check(results).set_index("model")
-        for name in ("GFS_PT_zs", "GFS_PT_ad"):
+        # The checkpoint and the committed M1 rows come from the dense layers used before PyG. The PyG
+        # layers compute the same function up to float32 rounding, which 100 adaptation steps amplify.
+        for name, tolerance in (("GFS_PT_zs", 1e-5), ("GFS_PT_ad", 5e-3)):
             self.assertEqual(check.loc[name, "matched"], 13)
-            self.assertEqual(check.loc[name, "max_abs_ap_diff"], 0.0)
+            self.assertLess(check.loc[name, "max_abs_ap_diff"], tolerance)
             self.assertTrue(check.loc[name, "counts_equal"])
 
     def test_trained_job_sees_only_the_candidate_pools(self) -> None:

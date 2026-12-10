@@ -33,7 +33,7 @@ def make_b2_scorer(
     then returns one probability per candidate pair in supplied order.
     """
     if model_seed == 0:
-        raise ValueError("model_seed must be non-zero for reproducibility")
+        raise ValueError("model_seed must be non-zero, so model randomness never reuses the split seed")
 
     def score(model_input: dict[str, Any]) -> np.ndarray:
         effective_seed = model_seed + int(model_input["seed"])

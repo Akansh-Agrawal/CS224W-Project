@@ -11,6 +11,7 @@ from __future__ import annotations
 import torch
 from torch import nn
 from torch.nn import functional as F
+from torch_geometric.utils import scatter
 
 from src.models.common.graph import WebGraph
 from src.models.common.layers import (
@@ -20,17 +21,6 @@ from src.models.common.layers import (
     QueryLinkPredictor,
     flagged_input,
 )
-
-
-def _hub_mean(states: torch.Tensor, identifiers: torch.Tensor, num_hubs: int) -> torch.Tensor:
-    """Mean species state for each taxon hub, separately for every query."""
-    batch, nodes, hidden = states.shape
-    output = states.new_zeros(batch, num_hubs, hidden)
-    index = identifiers[None, :, None].expand(batch, nodes, hidden)
-    output.scatter_add_(1, index, states)
-    counts = states.new_zeros(batch, num_hubs, 1)
-    counts.scatter_add_(1, identifiers[None, :, None].expand(batch, nodes, 1), states.new_ones(batch, nodes, 1))
-    return output / counts.clamp_min(1.0)
 
 
 class TaxonHubLayer(nn.Module):
@@ -67,10 +57,14 @@ class TaxonHubLayer(nn.Module):
         genus_ids: torch.Tensor,
         family_ids: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        genus_next = self.genus_norm(F.relu(self.genus_self(genus) + self.species_to_genus(_hub_mean(species, genus_ids, genus.shape[1]))) + genus)
-        family_next = self.family_norm(F.relu(self.family_self(family) + self.species_to_family(_hub_mean(species, family_ids, family.shape[1]))) + family)
+        """Update the hubs from their species, then the species from their prey, consumers and hubs."""
+        # Mean species state of every genus and family hub (PyG scatter), separately for every query.
+        genus_mean = scatter(species, genus_ids, dim=1, dim_size=genus.shape[1], reduce="mean")
+        family_mean = scatter(species, family_ids, dim=1, dim_size=family.shape[1], reduce="mean")
+        genus_next = self.genus_norm(F.relu(self.genus_self(genus) + self.species_to_genus(genus_mean)) + genus)
+        family_next = self.family_norm(F.relu(self.family_self(family) + self.species_to_family(family_mean)) + family)
         if self.attention:
-            edge_index = graph.extra["edge_index"]
+            edge_index = graph.edge_index
             prey_messages = self.prey_to_species(self.prey_attention(species, edge_index))
             consumer_messages = self.consumer_to_species(
                 self.consumer_attention(species, edge_index, reverse=True)

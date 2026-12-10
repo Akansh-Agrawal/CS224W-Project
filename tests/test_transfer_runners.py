@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import importlib
 import unittest
+import unittest.mock
 
-from src.models.common.runner import _missing_result_keys, load_spec, result_group, variant_name
+from src.models.common.results_io import result_group
+from src.models.common.runner import _missing_result_keys, load_spec, variant_name
 
 KEYS = (
     ("m1", "M1"),
@@ -47,6 +49,13 @@ class TransferRunnerTests(unittest.TestCase):
             self.assertEqual(
                 _missing_result_keys(spec, "web", 0, 3, [], None, {expected}), set()
             )
+
+    def test_level_models_expect_only_their_level_rows(self) -> None:
+        spec = load_spec("m1_train_f05")
+        with unittest.mock.patch("src.models.common.runner.build_cases") as build_cases:
+            build_cases.return_value = [unittest.mock.Mock(web_id=12)]
+            missing = _missing_result_keys(spec, "study", 0, 3, ["f20"], None, set())
+        self.assertEqual({key[1] for key in missing}, {"few_f05"})
 
 
 if __name__ == "__main__":

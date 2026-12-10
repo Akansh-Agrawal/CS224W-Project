@@ -7,7 +7,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from .data import load_node_features
+from src.models.common.data import load_node_features
 from .training import PER_WEB_CONFIG, fit_m0, score_m0
 
 
@@ -21,7 +21,7 @@ def make_m0_scorer(
 ) -> Callable[[dict[str, Any]], np.ndarray]:
     """Return a scorer that trains M0 independently for each test web."""
     if model_seed == 0:
-        raise ValueError("model_seed must be non-zero for reproducibility")
+        raise ValueError("model_seed must be non-zero, so model randomness never reuses the split seed")
     config = dataclasses.replace(PER_WEB_CONFIG, steps=steps)
 
     def score(model_input: dict[str, Any]) -> np.ndarray:

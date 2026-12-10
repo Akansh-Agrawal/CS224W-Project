@@ -9,3 +9,6 @@ results/checkpoints/
 # Run logs and job locks
 *.log
 *.lock
+
+# macOS folder settings
+.DS_Store
